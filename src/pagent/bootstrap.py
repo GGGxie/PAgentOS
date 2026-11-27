@@ -21,6 +21,7 @@ HERMES_AGENT = "Hermes"
 CODEX_AGENT = "Codex Engineer"
 VERIFIER_AGENT = "Acceptance Verifier"
 KEY_NAME = "pagent-cli"
+BOARD_KEY_NAME = "pagent-board-cancel"
 
 
 def desired_agents(root: Path, codex_bin: str, worktree_root: Path) -> dict[str, dict[str, Any]]:
@@ -100,6 +101,7 @@ def bootstrap(
     worktree_root: Path,
     existing: Settings,
     key_checker: Any = None,
+    board_key_checker: Any = None,
 ) -> tuple[Settings, list[str]]:
     """Return (settings, log). `key_checker(key) -> agent_id | None` validates a saved key."""
     log: list[str] = []
@@ -167,9 +169,20 @@ def bootstrap(
             raise PaperclipError("key creation returned no token")
         log.append("created Hermes API key")
 
+    # Board key: used only by `pagent cancel` (acting as the user). Agent keys
+    # cannot update issues outside a heartbeat run.
+    board_key = existing.board_api_key
+    if not (board_key and board_key_checker and board_key_checker(board_key)):
+        created = board.post("/board-api-keys", {"name": BOARD_KEY_NAME, "requestedCompanyId": cid})
+        board_key = created.get("token") or created.get("key")
+        if not board_key:
+            raise PaperclipError("board key creation returned no token")
+        log.append("created board API key for cancellation")
+
     settings = Settings(
         api_url=existing.api_url,
         api_key=api_key,
+        board_api_key=board_key,
         company_id=cid,
         project_id=pid,
         goal_id=goal["id"],

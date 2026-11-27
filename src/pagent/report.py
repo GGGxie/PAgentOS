@@ -55,6 +55,13 @@ def _cost(run: dict[str, Any]) -> Any:
     return UNAVAILABLE
 
 
+RUN_NOTES = {
+    "issue_reassigned": "正常交接：执行者提交后 Paperclip 把任务转给评审者并结束执行者的运行",
+    "process_lost": "进程丢失（通常是 Paperclip 重启）；Paperclip 会按策略最多重试一次",
+    "timeout": "运行超时",
+}
+
+
 def summarize_run(run: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
     agent_id = run.get("agentId")
     return {
@@ -69,6 +76,7 @@ def summarize_run(run: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
         "exit_code": run.get("exitCode"),
         "error_code": run.get("errorCode"),
         "error": run.get("error"),
+        "note": RUN_NOTES.get(run.get("errorCode") or ""),
         "session_id": run.get("sessionIdAfter") or run.get("sessionIdBefore"),
         "retry_of": run.get("retryOfRunId"),
         "usage": _usage(run),
@@ -172,11 +180,13 @@ def build_report(client: PaperclipClient, settings: Settings, ref: str, *, detai
     issue_id = issue["id"]
     names = _agent_names(client, settings)
     run_rows = items(client.get(f"/issues/{issue_id}/runs"))
+    for row in run_rows:
+        row.setdefault("id", row.get("runId"))
     run_rows.sort(key=lambda r: r.get("createdAt") or r.get("startedAt") or "", reverse=True)
     details = []
     for row in run_rows[: MAX_RUN_DETAILS if detail else 1]:
         try:
-            details.append(client.get(f"/heartbeat-runs/{row['id']}"))
+            details.append({**row, **client.get(f"/heartbeat-runs/{row['id']}")})
         except PaperclipError:
             details.append(row)
     runs = [summarize_run(r, names) for r in details]
@@ -242,11 +252,11 @@ def build_report(client: PaperclipClient, settings: Settings, ref: str, *, detai
         for c in comments
     ]
     if log_bytes and run_rows:
-        report["latest_run_log_tail"] = _log_tail(client, run_rows[0]["id"], log_bytes)
+        report["latest_run_log_tail"] = _log_tail(client, run_rows[0], log_bytes)
 
     unavailable = []
     if any(r["cost_usd"] == UNAVAILABLE for r in runs):
-        unavailable.append("cost_usd: Paperclip 未记录成本（Codex 订阅认证不产生美元成本）")
+        unavailable.append("cost_usd: Paperclip 未记录美元成本（订阅认证的 Codex 只上报 token；验收器不调用模型）")
     if any(r["usage"] == UNAVAILABLE for r in runs):
         unavailable.append("usage: 部分运行没有 token 用量记录")
     if not verification.get("present"):
@@ -255,13 +265,12 @@ def build_report(client: PaperclipClient, settings: Settings, ref: str, *, detai
     return report
 
 
-def _log_tail(client: PaperclipClient, run_id: str, limit: int) -> Any:
+def _log_tail(client: PaperclipClient, run: dict[str, Any], limit: int) -> Any:
     try:
-        meta = client.get(f"/heartbeat-runs/{run_id}/log", offset=0, limitBytes=1)
-        total = meta.get("totalBytes") or meta.get("size")
+        total = run.get("logBytes")
         offset = max(0, int(total) - limit) if isinstance(total, int) else 0
-        chunk = client.get(f"/heartbeat-runs/{run_id}/log", offset=offset, limitBytes=limit)
-        return chunk.get("content", chunk)
+        chunk = client.get(f"/heartbeat-runs/{run['id']}/log", offset=offset, limitBytes=limit)
+        return chunk.get("content", chunk) if isinstance(chunk, dict) else chunk
     except (PaperclipError, ValueError, TypeError):
         return UNAVAILABLE
 
@@ -284,6 +293,10 @@ def list_tasks(client: PaperclipClient, settings: Settings, *, status: str | Non
 
 
 def cancel_task(client: PaperclipClient, settings: Settings, ref: str, reason: str) -> dict[str, Any]:
+    """Cancel as the board user. Paperclip then cancels the issue's active run.
+
+    `client` must carry the board key: agent keys cannot update issues outside a run.
+    """
     issue = client.get(f"/issues/{ref}")
     if issue.get("status") in ("done", "cancelled"):
         return {"issue": summarize_issue(issue, client.origin), "changed": False, "note": f"already {issue.get('status')}"}

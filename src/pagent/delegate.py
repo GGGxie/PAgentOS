@@ -1,11 +1,16 @@
 """Idempotent delegation of a coding task to the Codex agent.
 
 Sequence (every step is safe to replay with the same arguments):
-1. POST issue as `backlog` with an idempotency key -> no agent wakeup yet.
+1. POST the issue as `todo` with an idempotency key. Paperclip wakes the
+   assignee; a replay returns the original issue and does not wake it again.
 2. Ensure the `acceptance` document exists and matches the spec.
-3. PATCH status `todo` -> Paperclip wakes the assignee.
-If the issue already left `backlog`, steps 2-3 are skipped: the task was
-released by an earlier call.
+
+Why not create as `backlog` and release afterwards: an agent API key used
+outside a heartbeat run may create issues and write their documents, but may
+not PATCH or comment (Paperclip attributes every agent update to a run; live
+check returned 403). The executor needs only the description to start; the
+verifier reads the acceptance document after the executor submits, and fails
+closed if it is missing.
 """
 
 from __future__ import annotations
@@ -93,7 +98,7 @@ def delegate(
     body = {
         "title": title,
         "description": render_description(description, spec, key),
-        "status": "backlog",
+        "status": "todo",
         "priority": priority,
         "projectId": settings.project_id,
         "goalId": settings.goal_id,
@@ -113,16 +118,13 @@ def delegate(
     issue_id = issue["id"]
     deduplicated = bool(created.get("deduplicated")) if isinstance(created, dict) else False
 
-    steps: list[str] = []
+    steps: list[str] = ["replayed existing task (no new wakeup)" if deduplicated else "created task as todo (assignee woken)"]
     if not issue.get("responsibleUserId"):
         steps.append("warning: issue has no responsible user; review escalation after maxReviewRounds is unavailable")
-    if issue.get("status") == "backlog":
-        _ensure_acceptance(client, issue_id, spec, steps)
-        released = client.patch(f"/issues/{issue_id}", {"status": "todo"})
-        issue = released.get("issue", released) if isinstance(released, dict) else issue
-        steps.append("released: status backlog -> todo (assignee woken)")
+    if issue.get("status") in ("done", "cancelled"):
+        steps.append(f"task is already {issue.get('status')}; acceptance document left unchanged")
     else:
-        steps.append(f"already released earlier (status {issue.get('status')}); nothing changed")
+        _ensure_acceptance(client, issue_id, spec, steps)
 
     return {
         "issue": summarize_issue(issue, client.origin),

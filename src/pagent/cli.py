@@ -58,14 +58,22 @@ def cmd_bootstrap(args: argparse.Namespace, settings: Settings) -> int:
         except PaperclipError:
             return None
 
+    def check_board_key(key: str) -> bool:
+        try:
+            with PaperclipClient(settings.api_url, key) as c:
+                me = c.get("/cli-auth/me")
+                return bool(me.get("userId")) and me.get("source") != "local_implicit"
+        except PaperclipError:
+            return False
+
     with PaperclipClient(settings.api_url) as board:
         new, log = bootstrap(
             board, root=root, repo_path=repo, codex_bin=codex_bin, worktree_root=worktrees,
-            existing=settings, key_checker=check_key,
+            existing=settings, key_checker=check_key, board_key_checker=check_board_key,
         )
     env_file = Path(os.environ.get("PAGENT_ENV_FILE") or default_env_file())
     write_env_file(env_file, new.as_env())
-    public = {k: v for k, v in new.as_env().items() if k != "PAGENT_API_KEY"}
+    public = {k: v for k, v in new.as_env().items() if not k.endswith("API_KEY")}
     return _emit({"ok": True, "env_file": str(env_file), "settings": public, "changes": log})
 
 
@@ -119,7 +127,8 @@ def cmd_report(args: argparse.Namespace, settings: Settings) -> int:
 def cmd_cancel(args: argparse.Namespace, settings: Settings) -> int:
     from .report import cancel_task
 
-    with _client(settings) as client:
+    settings.require("board_api_key")
+    with PaperclipClient(settings.api_url, settings.board_api_key) as client:
         return _emit({"ok": True, **cancel_task(client, settings, args.issue, args.reason)})
 
 

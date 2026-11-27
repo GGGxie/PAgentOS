@@ -59,6 +59,7 @@ def write_env_file(path: Path, values: dict[str, str]) -> None:
 class Settings:
     api_url: str = DEFAULT_API_URL
     api_key: str | None = None
+    board_api_key: str | None = None
     company_id: str | None = None
     project_id: str | None = None
     goal_id: str | None = None
@@ -74,6 +75,7 @@ class Settings:
     _KEYS = {
         "PAPERCLIP_API_URL": "api_url",
         "PAGENT_API_KEY": "api_key",
+        "PAGENT_BOARD_API_KEY": "board_api_key",
         "PAGENT_COMPANY_ID": "company_id",
         "PAGENT_PROJECT_ID": "project_id",
         "PAGENT_GOAL_ID": "goal_id",
