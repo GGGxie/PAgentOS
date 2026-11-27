@@ -1,0 +1,184 @@
+"""Idempotent provisioning of the Paperclip objects Personal Agent OS needs.
+
+Runs as the board. In `local_trusted` mode a request without a bearer token
+from localhost is the board user; that is the only reason bootstrap must run
+on the Paperclip host. Re-running converges existing objects to the desired
+configuration and keeps their IDs.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from .config import Settings
+from .paperclip import PaperclipClient, PaperclipError, items
+
+COMPANY_NAME = "Personal Agent OS"
+GOAL_TITLE = "Phase 1 MVP: delegate coding work with verified results"
+PROJECT_NAME = "sample-app"
+HERMES_AGENT = "Hermes"
+CODEX_AGENT = "Codex Engineer"
+VERIFIER_AGENT = "Acceptance Verifier"
+KEY_NAME = "pagent-cli"
+
+
+def desired_agents(root: Path, codex_bin: str, worktree_root: Path) -> dict[str, dict[str, Any]]:
+    return {
+        HERMES_AGENT: {
+            "role": "general",
+            "title": "Personal assistant (API identity for pagent; never executed by Paperclip)",
+            "capabilities": "Plans work and delegates tasks on behalf of the user through pagent.",
+            "adapterType": "process",
+            "adapterConfig": {"command": "/usr/bin/false", "timeoutSec": 5},
+            "runtimeConfig": {"heartbeat": {"enabled": False, "wakeOnDemand": False, "wakeOnAssignment": False}},
+        },
+        CODEX_AGENT: {
+            "role": "engineer",
+            "title": "Coding agent (OpenAI Codex CLI, sandboxed git worktree)",
+            "capabilities": "Implements code changes and runs tests inside an isolated git worktree.",
+            "adapterType": "codex_local",
+            "runner": "legacy",
+            "adapterConfig": {
+                "engine": "cli",
+                "command": codex_bin,
+                "dangerouslyBypassApprovalsAndSandbox": False,
+                "timeoutSec": 1800,
+                "graceSec": 20,
+            },
+            "runtimeConfig": {"heartbeat": {"enabled": False, "wakeOnDemand": True, "maxConcurrentRuns": 1}},
+        },
+        VERIFIER_AGENT: {
+            "role": "qa",
+            "title": "Deterministic acceptance verifier (pagent verify)",
+            "capabilities": "Runs the acceptance commands of a task in its workspace and approves or requests changes.",
+            "adapterType": "process",
+            "adapterConfig": {
+                "command": str(root / "bin" / "pagent-verify"),
+                "args": [],
+                "cwd": str(root),
+                "env": {
+                    "PAGENTOS_HOME": str(root),
+                    "PAGENT_CODEX_BIN": codex_bin,
+                    "PAGENT_WORKTREE_ROOT": str(worktree_root),
+                },
+                "timeoutSec": 1800,
+                "graceSec": 15,
+            },
+            "runtimeConfig": {"heartbeat": {"enabled": False, "wakeOnDemand": True, "maxConcurrentRuns": 1}},
+        },
+    }
+
+
+def project_policy(worktree_root: Path) -> dict[str, Any]:
+    return {
+        "enabled": True,
+        "defaultMode": "isolated_workspace",
+        "allowIssueOverride": False,
+        "workspaceStrategy": {
+            "type": "git_worktree",
+            "baseRef": "main",
+            "branchTemplate": "agent/{{issue.identifier}}-{{slug}}",
+            "worktreeParentDir": str(worktree_root),
+        },
+    }
+
+
+def _find(rows: list[dict[str, Any]], field: str, value: str) -> dict[str, Any] | None:
+    for row in rows:
+        if row.get(field) == value and row.get("status") not in ("archived", "terminated"):
+            return row
+    return None
+
+
+def bootstrap(
+    board: PaperclipClient,
+    *,
+    root: Path,
+    repo_path: Path,
+    codex_bin: str,
+    worktree_root: Path,
+    existing: Settings,
+    key_checker: Any = None,
+) -> tuple[Settings, list[str]]:
+    """Return (settings, log). `key_checker(key) -> agent_id | None` validates a saved key."""
+    log: list[str] = []
+    board.get("/health")
+
+    flags = board.get("/instance/settings/experimental")
+    if not flags.get("enableIsolatedWorkspaces"):
+        board.patch("/instance/settings/experimental", {"enableIsolatedWorkspaces": True})
+        log.append("enabled experimental isolated workspaces")
+
+    me = board.get("/cli-auth/me")
+    board_user_id = me.get("userId") or (me.get("user") or {}).get("id")
+
+    company = _find(items(board.get("/companies")), "name", COMPANY_NAME)
+    if not company:
+        company = board.post("/companies", {"name": COMPANY_NAME, "description": "Personal agent control plane (Hermes -> Paperclip -> Codex)."})
+        log.append(f"created company {company['id']}")
+    cid = company["id"]
+
+    goal = _find(items(board.get(f"/companies/{cid}/goals")), "title", GOAL_TITLE)
+    if not goal:
+        goal = board.post(f"/companies/{cid}/goals", {"title": GOAL_TITLE, "level": "company", "status": "active"})
+        log.append(f"created goal {goal['id']}")
+
+    policy = project_policy(worktree_root)
+    project = _find(items(board.get(f"/companies/{cid}/projects")), "name", PROJECT_NAME)
+    if not project:
+        project = board.post(
+            f"/companies/{cid}/projects",
+            {
+                "name": PROJECT_NAME,
+                "description": "MVP test repository (local git, no remote).",
+                "goalIds": [goal["id"]],
+                "status": "in_progress",
+                "workspace": {"name": PROJECT_NAME, "cwd": str(repo_path), "repoRef": "main", "isPrimary": True},
+                "executionWorkspacePolicy": policy,
+            },
+        )
+        log.append(f"created project {project['id']}")
+    else:
+        board.patch(f"/projects/{project['id']}", {"executionWorkspacePolicy": policy})
+    pid = project["id"]
+    workspaces = items(board.get(f"/projects/{pid}/workspaces"))
+    if not any(w.get("cwd") == str(repo_path) for w in workspaces):
+        board.post(f"/projects/{pid}/workspaces", {"name": PROJECT_NAME, "cwd": str(repo_path), "repoRef": "main", "isPrimary": True})
+        log.append(f"added workspace {repo_path}")
+
+    agents = items(board.get(f"/companies/{cid}/agents"))
+    ids: dict[str, str] = {}
+    for name, spec in desired_agents(root, codex_bin, worktree_root).items():
+        row = _find(agents, "name", name)
+        if not row:
+            row = board.post(f"/companies/{cid}/agents", {"name": name, **spec})
+            log.append(f"created agent {name} {row['id']}")
+        else:
+            patch = {k: spec[k] for k in ("title", "capabilities", "adapterConfig", "runtimeConfig")}
+            board.patch(f"/agents/{row['id']}", patch)
+        ids[name] = row["id"]
+
+    api_key = existing.api_key
+    if not (api_key and key_checker and key_checker(api_key) == ids[HERMES_AGENT]):
+        created = board.post(f"/agents/{ids[HERMES_AGENT]}/keys", {"name": KEY_NAME, "scope": {"kind": "standard"}})
+        api_key = created.get("token")
+        if not api_key:
+            raise PaperclipError("key creation returned no token")
+        log.append("created Hermes API key")
+
+    settings = Settings(
+        api_url=existing.api_url,
+        api_key=api_key,
+        company_id=cid,
+        project_id=pid,
+        goal_id=goal["id"],
+        hermes_agent_id=ids[HERMES_AGENT],
+        codex_agent_id=ids[CODEX_AGENT],
+        verifier_agent_id=ids[VERIFIER_AGENT],
+        responsible_user_id=board_user_id,
+        repo_path=str(repo_path),
+        worktree_root=str(worktree_root),
+        codex_bin=codex_bin,
+    )
+    return settings, log

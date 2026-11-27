@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# 管理项目内的 Paperclip 实例（local_trusted，仅 127.0.0.1）。
+#
+#   scripts/paperclip.sh install      npm ci 固定版本，补齐内嵌 PostgreSQL 符号链接
+#   scripts/paperclip.sh link-codex   把 VS Code 扩展内置的 codex 链接到 .runtime/bin/codex
+#   scripts/paperclip.sh codex-login  为 Paperclip 单独登录 Codex（CODEX_HOME=.runtime/codex-home）
+#   scripts/paperclip.sh run          前台运行（首次运行会先 onboard）
+#   scripts/paperclip.sh start|stop   后台运行 / 停止（日志 .runtime/logs/paperclip.log）
+#   scripts/paperclip.sh status       健康检查
+#   scripts/paperclip.sh env          打印服务器使用的环境变量（不含密钥）
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RUNTIME="$ROOT/.runtime"
+DEPLOY="$ROOT/deploy/paperclip"
+NODE_BIN="$RUNTIME/toolchain/node/bin"
+PAPERCLIP="$DEPLOY/node_modules/.bin/paperclipai"
+PIDFILE="$RUNTIME/paperclip.pid"
+LOGFILE="$RUNTIME/logs/paperclip.log"
+URL="http://127.0.0.1:${PORT:-3100}"
+
+export PAPERCLIP_HOME="${PAPERCLIP_HOME:-$RUNTIME/paperclip}"
+export PAPERCLIP_INSTANCE_ID="${PAPERCLIP_INSTANCE_ID:-pagentos}"
+# Paperclip 与其启动的 Codex 使用独立登录，不触碰 ~/.codex（ADR-0004）
+export CODEX_HOME="${PAGENT_CODEX_HOME:-$RUNTIME/codex-home}"
+export PAPERCLIP_CODEX_AUTH_CACHE=false
+export PAPERCLIP_TELEMETRY_DISABLED=1
+export DO_NOT_TRACK=1
+export PAGENTOS_HOME="$ROOT"
+# 固定、最小的 PATH：项目内 node 与 codex 链接 + 系统目录
+export PATH="$RUNTIME/bin:$NODE_BIN:/usr/bin:/bin:/usr/sbin:/sbin"
+# 不把 API 计费凭证带进 Paperclip 启动的 Agent（保持订阅认证）
+unset OPENAI_API_KEY CODEX_API_KEY ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
+
+require_install() {
+  [ -x "$NODE_BIN/node" ] || { echo "missing Node: run scripts/install-node.sh" >&2; exit 1; }
+  [ -x "$PAPERCLIP" ] || { echo "missing Paperclip: run scripts/paperclip.sh install" >&2; exit 1; }
+}
+
+instance_config() {
+  echo "$PAPERCLIP_HOME/instances/$PAPERCLIP_INSTANCE_ID/config.json"
+}
+
+cmd_install() {
+  [ -x "$NODE_BIN/node" ] || "$ROOT/scripts/install-node.sh"
+  (cd "$DEPLOY" && npm ci --no-audit --no-fund --cache "$RUNTIME/npm-cache")
+  # npm 11 默认跳过安装脚本；内嵌 PostgreSQL 需要这一步（只在包内创建相对符号链接）
+  for pkg in "$DEPLOY"/node_modules/@embedded-postgres/*/; do
+    [ -f "$pkg/scripts/hydrate-symlinks.js" ] && (cd "$pkg" && node scripts/hydrate-symlinks.js)
+  done
+  "$PAPERCLIP" --version
+}
+
+find_codex() {
+  local candidates
+  candidates=$(ls -d "$HOME"/.vscode/extensions/openai.chatgpt-*/bin/*/codex "$HOME"/.cursor/extensions/openai.chatgpt-*/bin/*/codex 2>/dev/null | sort -V || true)
+  [ -n "$candidates" ] && echo "$candidates" | tail -1
+}
+
+cmd_link_codex() {
+  local src="${CODEX_BIN:-$(find_codex)}"
+  [ -n "$src" ] && [ -x "$src" ] || { echo "codex binary not found; set CODEX_BIN=/path/to/codex" >&2; exit 1; }
+  mkdir -p "$RUNTIME/bin" "$CODEX_HOME"
+  chmod 700 "$CODEX_HOME"
+  ln -sfn "$src" "$RUNTIME/bin/codex"
+  echo "linked $RUNTIME/bin/codex -> $src ($("$RUNTIME/bin/codex" --version))"
+}
+
+cmd_codex_login() {
+  [ -x "$RUNTIME/bin/codex" ] || cmd_link_codex
+  mkdir -p "$CODEX_HOME"
+  chmod 700 "$CODEX_HOME"
+  "$RUNTIME/bin/codex" login "$@"
+  "$RUNTIME/bin/codex" login status
+}
+
+cmd_run() {
+  require_install
+  mkdir -p "$PAPERCLIP_HOME" "$RUNTIME/logs"
+  if [ ! -f "$(instance_config)" ]; then
+    exec "$PAPERCLIP" onboard --yes --no-install-service --data-dir "$PAPERCLIP_HOME"
+  fi
+  exec "$PAPERCLIP" run --data-dir "$PAPERCLIP_HOME" --instance "$PAPERCLIP_INSTANCE_ID"
+}
+
+cmd_start() {
+  require_install
+  if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    echo "already running (pid $(cat "$PIDFILE"))"; return 0
+  fi
+  mkdir -p "$RUNTIME/logs"
+  nohup "$0" run >>"$LOGFILE" 2>&1 &
+  echo $! >"$PIDFILE"
+  for _ in $(seq 1 90); do
+    if curl -fsS -m 2 "$URL/api/health" >/dev/null 2>&1; then echo "started (pid $(cat "$PIDFILE")) $URL"; return 0; fi
+    sleep 2
+  done
+  echo "server did not become healthy; see $LOGFILE" >&2; exit 1
+}
+
+cmd_stop() {
+  if [ ! -f "$PIDFILE" ]; then echo "not running (no pidfile)"; return 0; fi
+  local pid; pid="$(cat "$PIDFILE")"
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -TERM "$pid"
+    for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+  fi
+  rm -f "$PIDFILE"
+  echo "stopped"
+}
+
+cmd_status() {
+  if curl -fsS -m 3 "$URL/api/health"; then echo; else echo "Paperclip not reachable at $URL" >&2; exit 1; fi
+}
+
+cmd_env() {
+  for v in PAPERCLIP_HOME PAPERCLIP_INSTANCE_ID CODEX_HOME PAPERCLIP_CODEX_AUTH_CACHE PAPERCLIP_TELEMETRY_DISABLED PATH; do
+    echo "$v=${!v}"
+  done
+}
+
+case "${1:-}" in
+  install) cmd_install ;;
+  link-codex) cmd_link_codex ;;
+  codex-login) shift; cmd_codex_login "$@" ;;
+  run) cmd_run ;;
+  start) cmd_start ;;
+  stop) cmd_stop ;;
+  status) cmd_status ;;
+  env) cmd_env ;;
+  *) sed -n '2,11p' "$0"; exit 2 ;;
+esac

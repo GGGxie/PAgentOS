@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Paperclip "Acceptance Verifier" 代理（process 适配器）的入口。
+# Paperclip 注入 PAPERCLIP_API_URL / PAPERCLIP_API_KEY（运行令牌）/ PAPERCLIP_RUN_ID / PAPERCLIP_AGENT_ID。
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PAGENTOS_HOME="$ROOT"
+exec "$ROOT/.venv/bin/python" -m pagent.cli verify "$@"

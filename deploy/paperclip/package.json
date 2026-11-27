@@ -1,0 +1,11 @@
+{
+  "name": "pagentos-paperclip-deploy",
+  "private": true,
+  "description": "Pinned Paperclip CLI/server used by Personal Agent OS. Install with scripts/paperclip.sh install.",
+  "dependencies": {
+    "paperclipai": "2026.1117.0"
+  },
+  "engines": {
+    "node": ">=24.11.0"
+  }
+}

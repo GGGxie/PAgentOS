@@ -1,0 +1,165 @@
+"""Idempotent delegation of a coding task to the Codex agent.
+
+Sequence (every step is safe to replay with the same arguments):
+1. POST issue as `backlog` with an idempotency key -> no agent wakeup yet.
+2. Ensure the `acceptance` document exists and matches the spec.
+3. PATCH status `todo` -> Paperclip wakes the assignee.
+If the issue already left `backlog`, steps 2-3 are skipped: the task was
+released by an earlier call.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from typing import Any
+
+from .acceptance import ACCEPTANCE_KEY, AcceptanceSpec, SpecError, parse_acceptance, render_acceptance, shell_display
+from .config import Settings
+from .gitutil import GitError, head_sha
+from .paperclip import PaperclipClient, PaperclipError
+
+REQUEST_MARKER = "pagent-request"
+
+
+def normalize_title(title: str) -> str:
+    return re.sub(r"\s+", " ", title).strip().casefold()
+
+
+def idempotency_key(project_id: str, title: str, spec: AcceptanceSpec, request_id: str | None = None) -> str:
+    if request_id:
+        basis = ["request", project_id, request_id.strip()]
+    else:
+        basis = ["content", project_id, normalize_title(title), spec.fingerprint()]
+    digest = hashlib.sha256(json.dumps(basis, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return f"pagent:v1:{digest[:40]}"
+
+
+def render_description(description: str, spec: AcceptanceSpec, key: str) -> str:
+    parts = [description.strip(), ""] if description.strip() else []
+    parts += ["## 验收标准", ""]
+    parts += [f"{i}. {c}" for i, c in enumerate(spec.criteria, 1)]
+    parts += [
+        "",
+        "## 验收方式",
+        "",
+        "提交后由 Acceptance Verifier 在本任务的工作区中运行以下命令，全部退出码为 0 才算通过：",
+        "",
+    ]
+    parts += [f"- `{shell_display(c.argv)}`" for c in spec.checks]
+    if spec.protected_paths:
+        parts += ["", "以下路径不得修改，否则直接判定不通过："]
+        parts += [f"- `{p}`" for p in spec.protected_paths]
+    parts += [
+        "",
+        "## 约束",
+        "",
+        "- 只在当前工作区内修改代码；不要合并、推送、切换或修改其他分支。",
+        "- 不要修改 `acceptance` 文档和验收命令。",
+        "- 完成后把任务设为 done，并在评论中说明改动内容和你运行的测试。",
+        "",
+        f"<!-- {REQUEST_MARKER}: {key} -->",
+    ]
+    return "\n".join(parts)
+
+
+def delegate(
+    client: PaperclipClient,
+    settings: Settings,
+    *,
+    title: str,
+    description: str,
+    spec: AcceptanceSpec,
+    request_id: str | None = None,
+    priority: str = "medium",
+    max_review_rounds: int = 2,
+    assignee_agent_id: str | None = None,
+) -> dict[str, Any]:
+    settings.require("company_id", "project_id", "codex_agent_id", "verifier_agent_id")
+    if not 1 <= max_review_rounds <= 10:
+        raise ValueError("max_review_rounds must be between 1 and 10")
+    title = title.strip()
+    if not title:
+        raise ValueError("title is required")
+
+    if settings.repo_path and spec.base_sha is None:
+        try:
+            spec = spec.model_copy(update={"base_sha": head_sha(settings.repo_path)})
+        except (GitError, OSError):
+            pass
+
+    key = idempotency_key(settings.project_id, title, spec, request_id)
+    body = {
+        "title": title,
+        "description": render_description(description, spec, key),
+        "status": "backlog",
+        "priority": priority,
+        "projectId": settings.project_id,
+        "goalId": settings.goal_id,
+        "assigneeAgentId": assignee_agent_id or settings.codex_agent_id,
+        # Agent keys may not set responsibleUserId; Paperclip derives it from the
+        # key's on-behalf-of user. It is the escalation target after maxReviewRounds.
+        "executionPolicy": {
+            "mode": "normal",
+            "commentRequired": True,
+            "maxReviewRounds": max_review_rounds,
+            "stages": [{"type": "review", "participants": [{"type": "agent", "agentId": settings.verifier_agent_id}]}],
+        },
+        "idempotencyKey": key,
+    }
+    created = client.post(f"/companies/{settings.company_id}/issues", {k: v for k, v in body.items() if v is not None})
+    issue = created.get("issue", created) if isinstance(created, dict) else created
+    issue_id = issue["id"]
+    deduplicated = bool(created.get("deduplicated")) if isinstance(created, dict) else False
+
+    steps: list[str] = []
+    if not issue.get("responsibleUserId"):
+        steps.append("warning: issue has no responsible user; review escalation after maxReviewRounds is unavailable")
+    if issue.get("status") == "backlog":
+        _ensure_acceptance(client, issue_id, spec, steps)
+        released = client.patch(f"/issues/{issue_id}", {"status": "todo"})
+        issue = released.get("issue", released) if isinstance(released, dict) else issue
+        steps.append("released: status backlog -> todo (assignee woken)")
+    else:
+        steps.append(f"already released earlier (status {issue.get('status')}); nothing changed")
+
+    return {
+        "issue": summarize_issue(issue, client.origin),
+        "deduplicated": deduplicated,
+        "idempotency_key": key,
+        "steps": steps,
+    }
+
+
+def _ensure_acceptance(client: PaperclipClient, issue_id: str, spec: AcceptanceSpec, steps: list[str]) -> None:
+    existing = client.get_optional(f"/issues/{issue_id}/documents/{ACCEPTANCE_KEY}")
+    if existing:
+        try:
+            current = parse_acceptance(existing.get("body") or "")
+        except SpecError as exc:
+            raise PaperclipError(f"existing acceptance document is invalid: {exc}") from exc
+        if current.fingerprint() != spec.fingerprint():
+            raise PaperclipError(
+                "acceptance document already exists with a different spec; reuse the original arguments or a new --request-id",
+                code="acceptance_conflict",
+            )
+        steps.append("acceptance document already present")
+        return
+    client.put(
+        f"/issues/{issue_id}/documents/{ACCEPTANCE_KEY}",
+        {"title": "验收规格", "format": "markdown", "body": render_acceptance(spec), "changeSummary": "created by pagent delegate"},
+    )
+    steps.append("acceptance document written")
+
+
+def summarize_issue(issue: dict[str, Any], origin: str) -> dict[str, Any]:
+    identifier = issue.get("identifier")
+    prefix = identifier.split("-")[0] if identifier and "-" in identifier else None
+    return {
+        "id": issue.get("id"),
+        "identifier": identifier,
+        "title": issue.get("title"),
+        "status": issue.get("status"),
+        "url": f"{origin}/{prefix}/issues/{identifier}" if prefix else None,
+    }
