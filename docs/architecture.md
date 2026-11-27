@@ -45,9 +45,8 @@ sequenceDiagram
     U->>H: 检查项目、找 Bug、交给 Codex
     H->>H: 读代码、跑测试、写验收标准
     H->>P: pagent delegate --check ... --protect tests/
-    P->>PC: POST issues（backlog, idempotencyKey, executionPolicy=review(V)）
+    P->>PC: POST issues（todo, assignee=C, idempotencyKey, executionPolicy=review(V)）
     P->>PC: PUT documents/acceptance（验收规格）
-    P->>PC: PATCH status=todo
     PC->>C: wake（issue_assigned），创建 git worktree
     C->>C: 修改代码、运行测试
     C->>PC: PATCH status=done + 评论
@@ -88,7 +87,9 @@ pagent 没有数据库。重复请求依靠 Paperclip 的 `idempotencyKey`。
 
 **幂等委派。** key = `pagent:v1:` + SHA-256（项目 ID、规范化标题、规范化验收规格）。调用方也可以传 `--request-id`（例如飞书消息 ID）。重复调用返回同一任务，Paperclip 不会重复唤醒（`deduplicated: true`）。
 
-**先写规格，再触发执行。** 任务先以 `backlog` 创建（不唤醒），写入 `acceptance` 文档后才 `PATCH status=todo`。每一步都可安全重放。
+**创建即执行，规格紧随其后。** 任务直接以 `todo` 创建并唤醒执行者，随后写入 `acceptance` 文档。没有采用"先 backlog、写完规格再改 todo"：代理 key 在心跳运行之外不能修改任务（实测 403）。执行者只需要任务描述；验收器在执行者提交后才读取规格，规格缺失时判定不通过。重放同一委派会补写缺失的规格，不会重复唤醒。
+
+**凭证分工。** `pagent` 的日常操作使用 Hermes 代理 key（创建任务、写文档、读取运行记录），任务创建者因此可追溯为 "Hermes"；只有 `pagent cancel` 使用 board key（以用户身份取消）。
 
 **验收在 Paperclip 内部完成。** 执行策略的评审阶段会拦截 Codex 的 `done`，只有验收器能把任务推进到 `done`。验收器只依据验收命令的退出码和受保护路径检查做决定，不使用 LLM。
 
@@ -114,7 +115,7 @@ pagent 没有数据库。重复请求依靠 Paperclip 的 `idempotencyKey`。
 | 场景 | 处理方 | 行为 |
 |---|---|---|
 | Codex 运行失败、超时 | Paperclip | 运行标记 `failed`/`timed_out`；瞬时错误自动重试（最多 2 次）；`pagent report` 给出 `errorCode` 和错误信息 |
-| 用户取消 | pagent → Paperclip | `PATCH status=cancelled`，Paperclip 取消活动运行 |
+| 用户取消 | pagent → Paperclip | board key `PATCH status=cancelled`，Paperclip 取消活动运行 |
 | 验收失败 | 验收器 → Paperclip | 退回 Codex；超过 `maxReviewRounds` 后交给负责人 |
 | 验收器异常退出 | Paperclip | 缺少评论会触发一次重试；仍失败时任务进入 `blocked` |
 | Paperclip 重启 | Paperclip | 无进程的运行标记 `process_lost` 并最多重试一次；终态任务不会再执行 |

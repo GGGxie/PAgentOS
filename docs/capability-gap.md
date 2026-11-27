@@ -137,7 +137,7 @@ Paperclip 的 Codex 适配器把 `auth.json` 以**符号链接**方式放入受�
 
 | 模块 | 职责 | 为什么现有能力不能替代 |
 |---|---|---|
-| `pagent delegate` | 生成确定性幂等 key；创建 backlog 任务 → 写入 `acceptance` 文档 → 置为 `todo` 触发执行；附带评审阶段和轮次上限 | Paperclip 没有验收规格字段；若由 LLM 直接拼 API，幂等 key 和策略 JSON 不可靠，违反"确定性系统与推理分离" |
+| `pagent delegate` | 生成确定性幂等 key；以 `todo` 创建任务（分配给 Codex，附评审阶段和轮次上限）→ 写入 `acceptance` 文档 | Paperclip 没有验收规格字段；若由 LLM 直接拼 API，幂等 key 和策略 JSON 不可靠，违反"确定性系统与推理分离" |
 | `pagent verify`（Paperclip `process` 代理） | 在任务工作区运行验收命令、检查受保护路径、计算 diff、写入 `verification` 文档、提交评审决定 | Paperclip 评审阶段需要一个参与者做决定；人工评审不满足自动化，LLM 评审不是确定性验收 |
 | `pagent report/status/list/cancel` | 汇总 issue、运行、失败原因、验收证据，标注 `unavailable`；计算确定性的 `outcome` | Paperclip 数据分散在多个端点；让 LLM 自行解读原始 JSON 容易把未验收的任务说成完成 |
 | `pagent bootstrap` | 幂等创建公司、项目、工作区策略、三个代理身份和 API key | 保证可重复部署；Paperclip CLI 的 onboard 不创建这些业务对象 |
@@ -155,3 +155,17 @@ Integration Layer 不保存任何持久业务状态：任务、运行、验收�
 | `idempotencyKey` 只保留 7 天 | 7 天后同一请求可能重复建任务 | 另有 48 小时同名开放任务检测；文档说明 |
 | 服务器在 Agent 完成后、上报前崩溃 | 至少一次（at-least-once）执行，任务可能被重跑一次 | Paperclip 原生行为；验收器幂等 |
 | Codex CLI 版本号 `0.162.0-alpha.17.2` 无法被适配器解析 | 环境自检可能误报模型版本不符；不阻塞运行（UNVERIFIED） | 实测确认 |
+
+## 7. 实测补充（2026-11-27，本机 Paperclip 2026.1117.0）
+
+源码调研之外，以下行为在真实服务器上确认，并据此调整了实现：
+
+| 发现 | 影响 | 处理 |
+|---|---|---|
+| 新建代理先进入 `paused / verifying`，Paperclip 运行 harness 检查（Codex 会实际调用一次）；检查失败（未登录）后自动验证暂停，代理不可分配任务 | Codex 登录前无法委派 | 登录后重新运行 `pagent bootstrap`，它会调用 `POST /api/agents/:id/lifecycle/retry` |
+| 代理 key 在心跳运行之外可以创建任务、写文档、读取运行记录，但不能 `PATCH` 任务或评论（403 "Cross-issue writes need a run"） | 不能采用 backlog → todo 两步委派；代理 key 不能取消任务 | `delegate` 直接以 `todo` 创建；`cancel` 使用 board key |
+| 代理 key 不能设置 `responsibleUserId`（422），但 Paperclip 会从 key 的创建者推导（`local-board`） | 评审轮次用尽后的人工升级可用 | 不再发送该字段 |
+| `GET /api/issues/:id/runs` 的条目字段为 `runId`（不是 `id`），并带 `logBytes` | 报告需要兼容 | `report.py` 已处理 |
+| 执行者提交 `done` 后，Paperclip 以 `issue_reassigned` 取消执行者自己的运行 | 运行记录显示 `cancelled`，属正常交接 | 报告中加 `note` 说明 |
+| `GET /api/cli-auth/me` 返回 board 用户 `local-board` | bootstrap 用于确定负责人 | — |
+| npm 11 默认跳过依赖安装脚本，内嵌 PostgreSQL 需要 `hydrate-symlinks.js` | 未执行时数据库无法启动（已审阅脚本：只在包内建相对符号链接） | `scripts/paperclip.sh install` 显式执行该脚本 |

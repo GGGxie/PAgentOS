@@ -36,7 +36,7 @@
 - 这是流程关卡，不是安全边界：`local_trusted` 模式下本机进程可隐式获得 board 权限，执行者也可以修改 `executionPolicy`。`pagent report` 只有在"验收器写入的证据 + 已完成的执行状态"同时成立时才判定 `accepted`。
 - `process` 适配器不提供任务 ID 和工作区路径，需要通过 API 发现。
 - 评审者请求修改时，Paperclip 会取消评审者自己的运行（重新分配），所以证据必须在决定之前写入。
-- 由 Hermes（代理身份）创建的任务没有创建者用户，必须设置 `responsibleUserId`，否则轮次耗尽后无人接手。
+- 轮次耗尽后的升级对象是任务的 `responsibleUserId`。代理 key 不能显式设置它，但 Paperclip 会从 key 的创建者推导（实测为 `local-board`）；`pagent delegate` 在缺失时给出警告。
 
 ## 重新评估的条件
 

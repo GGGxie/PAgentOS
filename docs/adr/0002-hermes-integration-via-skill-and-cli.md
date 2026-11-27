@@ -25,7 +25,8 @@ Hermes 需要创建任务、查询状态、读取运行日志和验收证据、�
 
 - 沿用 Paperclip 官方 Hermes bridge 的"Skill + 脚本"模式（方案 C），只是补上运行记录和验收证据。
 - 幂等 key、验收规格、`outcome` 计算是必须可靠的逻辑，放在代码里可以测试，不交给 LLM。
-- 使用独立的 Paperclip 代理身份 "Hermes"（standard key），任务的创建者在 Paperclip 中可追溯，且权限小于 board key。
+- 使用独立的 Paperclip 代理身份 "Hermes"（standard key），任务的创建者在 Paperclip 中可追溯。实测该 key 在心跳运行之外只能创建任务、写文档和读取，不能修改任务；因此取消操作单独使用 board key（以用户身份）。
+- 在 `local_trusted` 模式下，本机进程不带 token 也拥有 board 权限，所以 key 的划分只影响归属与审计，不构成安全边界（见 security.md）。
 
 ## 已知限制
 

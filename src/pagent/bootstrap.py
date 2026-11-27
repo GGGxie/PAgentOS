@@ -159,6 +159,11 @@ def bootstrap(
         else:
             patch = {k: spec[k] for k in ("title", "capabilities", "adapterConfig", "runtimeConfig")}
             board.patch(f"/agents/{row['id']}", patch)
+            # A harness check that failed (e.g. Codex not logged in yet) pauses
+            # automatic verification; re-running bootstrap retries it once.
+            if row.get("status") == "paused" and row.get("lifecycleState") == "verifying" and row.get("lifecycleError"):
+                board.post(f"/agents/{row['id']}/lifecycle/retry", {})
+                log.append(f"retried harness verification for {name} (was: {row['lifecycleError'][:80]})")
         ids[name] = row["id"]
 
     api_key = existing.api_key

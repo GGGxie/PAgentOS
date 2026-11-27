@@ -1,0 +1,66 @@
+# Personal Agent OS
+
+以个人目标为中心的智能执行体系。用户通过 Hermes 下达任务，Paperclip 负责任务与 Agent 治理，Codex 等 Agent 执行，确定性验收器给出可信结论。
+
+```text
+用户 → Hermes（理解、规划、汇报）
+        └─ pagent（Integration Layer：幂等委派、确定性验收、证据报告）
+             └─ Paperclip（任务事实源、调度、评审阶段、运行记录）
+                  ├─ Codex Engineer（codex_local，沙箱 + git worktree）
+                  └─ Acceptance Verifier（process，运行验收命令）
+```
+
+自研部分是 `src/pagent`（10 个模块，共 1817 行 Python，含文档字符串）和一个 Hermes Skill；任务状态、调度、评审流程、运行记录、重试与重启恢复都直接使用 Paperclip 原生能力。取舍依据见 [docs/capability-gap.md](docs/capability-gap.md)。
+
+## 当前状态
+
+Phase 1 进行中，进度看板：[tasks/todo.md](tasks/todo.md)。
+
+- 已完成：调研与架构、Paperclip 本地部署、pagent 全部命令、真实 Paperclip 上的流水线验证（模拟执行者）。
+- 待用户操作：为 Paperclip 登录 Codex、确认 Hermes profile 后进行真实端到端验证。
+
+## 快速开始
+
+```bash
+./scripts/install-node.sh && ./scripts/paperclip.sh install && uv sync
+./scripts/paperclip.sh link-codex && ./scripts/paperclip.sh codex-login
+./scripts/paperclip.sh start
+./scripts/make-sample-repo.sh && bin/pagent bootstrap
+integrations/hermes/setup-profile.sh --apply
+```
+
+完整步骤与排错见 [docs/deployment.md](docs/deployment.md)。
+
+## 使用
+
+在 Hermes（`hermes -p pagentos`）中直接说："检查测试项目，找出一个需要修复的 Bug，制定验收标准，交给 Codex 执行，不要合并。"
+
+命令行同样可用：
+
+```bash
+bin/pagent info
+bin/pagent delegate --title "..." --criterion "..." --check "python3 -m unittest -q" --protect tests/
+bin/pagent list
+bin/pagent report PER-7 --diff
+bin/pagent cancel PER-8 --reason "需求变更"
+```
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/product-spec.md](docs/product-spec.md) | Phase 1 规格与验收标准 |
+| [docs/capability-gap.md](docs/capability-gap.md) | 上游能力调研与差距分析 |
+| [docs/architecture.md](docs/architecture.md) | 组件、流程、状态所有权 |
+| [docs/security.md](docs/security.md) | 信任边界、凭证、已知缺口 |
+| [docs/deployment.md](docs/deployment.md) | 安装、运行、升级、回滚 |
+| [docs/roadmap.md](docs/roadmap.md) | Phase 1–5 |
+| [docs/adr/](docs/adr/) | 架构决策记录 |
+| [tasks/](tasks/) | 实施计划与任务看板 |
+
+## 测试
+
+```bash
+uv run pytest -q                          # 单元测试
+.venv/bin/python evals/simulated/run.py   # 真实 Paperclip 流水线验证（需 Paperclip 运行）
+```

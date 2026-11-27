@@ -1,0 +1,85 @@
+# 部署（Phase 1，单台 macOS）
+
+全部组件和状态都在项目目录内，不修改 Homebrew、全局 PATH、shell 配置或 `~/.codex`。
+
+## 前置条件
+
+| 依赖 | 版本 | 说明 |
+|---|---|---|
+| macOS arm64 | — | 已验证环境；Linux 未验证 |
+| git | 2.39+ | 系统自带 |
+| uv | 0.9+ | 安装 pagent 的 Python 环境 |
+| Python | 3.11+（uv 管理） | pagent；测试仓库用系统 `python3`（3.9+） |
+| Codex CLI | 0.162.0-alpha（VS Code ChatGPT 扩展内置） | `scripts/paperclip.sh link-codex` 自动查找 |
+| Hermes | v0.17.0 | 已安装；MVP 使用独立 profile |
+| 网络 | 能访问 nodejs.org、registry.npmjs.org | 仅安装时需要 |
+
+## 安装步骤
+
+```bash
+# 1. 项目内 Node 24（SHA256 校验）
+./scripts/install-node.sh
+
+# 2. 固定版本的 Paperclip（npm ci + 内嵌 PostgreSQL 符号链接）
+./scripts/paperclip.sh install
+
+# 3. pagent
+uv sync
+
+# 4. 链接 Codex 并为 Paperclip 单独登录（浏览器 OAuth；或加 --device-auth）
+./scripts/paperclip.sh link-codex
+./scripts/paperclip.sh codex-login
+
+# 5. 启动 Paperclip（首次会自动 onboard 为 local_trusted）
+./scripts/paperclip.sh start        # 后台；或 ./scripts/paperclip.sh run 前台
+./scripts/paperclip.sh status
+
+# 6. 测试仓库 + Paperclip 业务对象（可重复执行）
+./scripts/make-sample-repo.sh
+bin/pagent bootstrap
+
+# 7. Hermes profile（先看 dry run，确认后再 --apply）
+integrations/hermes/setup-profile.sh
+integrations/hermes/setup-profile.sh --apply
+```
+
+`bin/pagent bootstrap` 会创建或收敛：公司 `Personal Agent OS`、目标、项目 `sample-app`（工作区 + git worktree 策略）、代理 `Hermes`/`Codex Engineer`/`Acceptance Verifier`、两个 API key，并写入 `.runtime/pagent.env`（权限 600）。如果 Codex 在登录前已被 Paperclip 验证失败，重新运行 bootstrap 会触发一次重新验证。
+
+## 运行时布局
+
+| 项 | 值 |
+|---|---|
+| Paperclip UI / API | `http://127.0.0.1:3100`（只监听回环地址） |
+| 内嵌 PostgreSQL | `127.0.0.1:54329`，数据在 `.runtime/paperclip/instances/pagentos/db` |
+| Paperclip 配置 | `.runtime/paperclip/instances/pagentos/config.json` |
+| 数据库备份 | `.runtime/paperclip/instances/pagentos/data/backups`（Paperclip 每小时自动备份） |
+| 运行日志 | `.runtime/paperclip/instances/pagentos/data/run-logs` |
+| Codex 登录 | `.runtime/codex-home`（权限 700） |
+| worktree | `.runtime/worktrees/agent/<任务编号>-<slug>` |
+| pagent 配置 | `.runtime/pagent.env`（权限 600） |
+| 服务日志 | `.runtime/logs/paperclip.log`（`start` 模式） |
+
+`scripts/paperclip.sh` 为 Paperclip 进程设置的环境：`PAPERCLIP_HOME`、`PAPERCLIP_INSTANCE_ID=pagentos`、`CODEX_HOME=.runtime/codex-home`、`PAPERCLIP_CODEX_AUTH_CACHE=false`、`PAPERCLIP_TELEMETRY_DISABLED=1`、`DO_NOT_TRACK=1`、最小 `PATH`，并清除 `OPENAI_API_KEY`、`CODEX_API_KEY`、`ANTHROPIC_*`。
+
+## 验证
+
+```bash
+uv run pytest -q                                  # 单元测试（含真实 codex sandbox 测试）
+.venv/bin/python evals/simulated/run.py           # 真实 Paperclip + 模拟执行者的流水线验证
+bin/pagent info                                   # Codex Engineer 应为 idle
+```
+
+## 停止、升级、回滚
+
+- 停止：`./scripts/paperclip.sh stop`（或停止前台进程）。重启后 Paperclip 会自动恢复运行状态，已完成任务不会重跑（见 `evals/simulated/README.md`）。
+- 升级 Paperclip：修改 `deploy/paperclip/package.json` 版本 → `npm install` 生成新 lockfile → 先在副本数据目录验证 → 提交。升级前保留 `.runtime/paperclip` 的备份。
+- 完全回滚：停止服务后删除 `.runtime/` 和 `deploy/paperclip/node_modules`；Hermes profile 用 `hermes profile delete pagentos` 删除。
+
+## 常见问题
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `Cannot assign work to a paused agent` | Codex 代理未通过 Paperclip 的 harness 检查（通常是未登录） | `./scripts/paperclip.sh codex-login`，然后 `bin/pagent bootstrap` |
+| `doctor` 报 Node 版本错误 | 没有使用项目内 Node | 通过 `scripts/paperclip.sh` 启动 |
+| 验收器报 `codex binary not found` | VS Code 扩展升级后旧路径失效 | `./scripts/paperclip.sh link-codex` |
+| `Cross-issue writes need a run` | 代理 key 在心跳运行外修改任务 | 预期行为；`pagent cancel` 使用 board key |

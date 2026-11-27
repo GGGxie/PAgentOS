@@ -132,6 +132,26 @@ def cmd_cancel(args: argparse.Namespace, settings: Settings) -> int:
         return _emit({"ok": True, **cancel_task(client, settings, args.issue, args.reason)})
 
 
+def cmd_info(args: argparse.Namespace, settings: Settings) -> int:
+    settings.require("company_id", "project_id")
+    with _client(settings) as client:
+        project = client.get(f"/projects/{settings.project_id}")
+        agents = client.get(f"/companies/{settings.company_id}/agents")
+    by_id = {a["id"]: a for a in agents}
+    pick = lambda aid: {k: by_id.get(aid, {}).get(k) for k in ("name", "status", "adapterType")} if aid else None  # noqa: E731
+    return _emit({
+        "ok": True,
+        "paperclip_ui": client.origin,
+        "project": {"id": project.get("id"), "name": project.get("name"), "repo_path": settings.repo_path},
+        "executor": pick(settings.codex_agent_id),
+        "verifier": pick(settings.verifier_agent_id),
+        "rules": [
+            "Tasks are verified by running the acceptance commands in the task's git worktree; only outcome=accepted means done.",
+            "Nothing is merged or pushed automatically; the user reviews the agent branch and merges manually.",
+        ],
+    })
+
+
 def cmd_verify(args: argparse.Namespace, settings: Settings) -> int:
     from .verifier import main as verifier_main
 
@@ -169,6 +189,9 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--priority", choices=["critical", "high", "medium", "low"], default="medium")
     d.add_argument("--max-review-rounds", type=int, default=2)
     d.set_defaults(func=cmd_delegate)
+
+    i = sub.add_parser("info", help="project, repository path and agents (no secrets)")
+    i.set_defaults(func=cmd_info)
 
     ls = sub.add_parser("list", help="list tasks in the project")
     ls.add_argument("--status", help="comma separated statuses")
