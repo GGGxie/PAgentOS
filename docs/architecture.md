@@ -134,6 +134,7 @@ pagent 没有数据库。重复请求依靠 Paperclip 的 `idempotencyKey`。
 | `.runtime/codex-home` | Paperclip 专用的 Codex 登录（与 `~/.codex` 隔离） |
 | `.runtime/repos/sample-app` | MVP 测试仓库 |
 | `.runtime/worktrees` | 每个任务的 git worktree |
-| `.runtime/pagent.env` | pagent 使用的 Paperclip 地址、ID、API key（权限 600） |
+| `.runtime/pagent.env` | `default` 源：pagent 使用的 Paperclip 地址、ID、API key（权限 600） |
+| `.runtime/sources/<名称>.env` | 其他 Paperclip 实例（具名源），由该实例主机上的 bootstrap 生成后导入 |
 
-Paperclip 监听 `127.0.0.1:3100`，内嵌 PostgreSQL 监听回环地址 `54329`。部署步骤见 [deployment.md](deployment.md)。
+Paperclip 监听 `127.0.0.1:3100`，内嵌 PostgreSQL 监听回环地址 `54329`。pagent 一次只连接一个源（一个 Paperclip 实例），用 `--source` 或 `PAGENT_SOURCE` 选择；任务在哪个源上创建，就只在那个源上可见。部署步骤见 [deployment.md](deployment.md)。

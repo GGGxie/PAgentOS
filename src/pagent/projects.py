@@ -7,6 +7,7 @@ local project registry to drift out of sync.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from .config import ConfigError, Settings
@@ -16,10 +17,14 @@ from .paperclip import PaperclipClient, items
 def summarize_project(row: dict[str, Any], default_id: str | None) -> dict[str, Any]:
     workspace = row.get("primaryWorkspace") or {}
     strategy = (row.get("executionWorkspacePolicy") or {}).get("workspaceStrategy") or {}
+    repo_path = workspace.get("cwd")
     return {
         "id": row["id"],
         "name": row.get("name"),
-        "repo_path": workspace.get("cwd"),
+        "repo_path": repo_path,
+        # False when the source's Paperclip runs on another machine: the path
+        # is on that machine and cannot be read from here.
+        "repo_local": bool(repo_path) and Path(repo_path).is_dir(),
         "base_ref": strategy.get("baseRef") or workspace.get("repoRef"),
         "default": row["id"] == default_id,
     }

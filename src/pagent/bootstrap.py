@@ -1,13 +1,17 @@
 """Idempotent provisioning of the Paperclip objects Personal Agent OS needs.
 
-Runs as the board. In `local_trusted` mode a request without a bearer token
-from localhost is the board user; that is the only reason bootstrap must run
-on the Paperclip host. Re-running converges existing objects to the desired
-configuration and keeps their IDs.
+Runs as the board: in `local_trusted` mode a request without a bearer token
+from localhost is the board user; in `authenticated` mode the caller passes a
+board API key. Bootstrap must run on the Paperclip host because the agent
+configuration it writes (codex binary, verifier command, repository and
+worktree locations) consists of paths on the machine that executes the agents.
+Re-running converges existing objects to the desired configuration and keeps
+their IDs.
 """
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -112,6 +116,36 @@ def ensure_project(board: PaperclipClient, company_id: str, goal_id: str, *, nam
     return project
 
 
+def agent_summary(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {k: row.get(k) for k in ("name", "status", "adapterType", "lifecycleState", "lifecycleError")}
+
+
+TRANSITIONAL_LIFECYCLE = {"preparing", "verifying", "resuming"}
+
+
+def agent_readiness(board: PaperclipClient, settings: Settings, *, wait_sec: float = 90.0,
+                    interval: float = 3.0) -> list[dict[str, Any] | None]:
+    """Lifecycle of the three provisioned agents.
+
+    Paperclip checks an agent's adapter after it is created or reconfigured
+    (the command exists on the Paperclip host, the CLI is logged in); on
+    2026.1117.0 this took 40-70 s for new agents. A failed check keeps the
+    agent paused with `lifecycleError` set. Checks still running are waited
+    for, at most `wait_sec`; whatever state remains is reported as is.
+    """
+    wanted = [settings.hermes_agent_id, settings.codex_agent_id, settings.verifier_agent_id]
+    deadline = time.monotonic() + wait_sec
+    while True:
+        rows = {a["id"]: a for a in items(board.get(f"/companies/{settings.company_id}/agents"))}
+        running = [i for i in wanted if rows.get(i, {}).get("lifecycleState") in TRANSITIONAL_LIFECYCLE
+                   and not rows[i].get("lifecycleError")]
+        if not running or time.monotonic() >= deadline:
+            return [agent_summary(rows.get(i)) for i in wanted]
+        time.sleep(interval)
+
+
 def _find(rows: list[dict[str, Any]], field: str, value: str) -> dict[str, Any] | None:
     for row in rows:
         if row.get(field) == value and row.get("status") not in ("archived", "terminated"):
@@ -140,12 +174,23 @@ def bootstrap(
     log: list[str] = []
     board.get("/health")
 
+    companies = items(board.get("/companies"))
+    # A source belongs to exactly one instance. If its address now reaches
+    # another Paperclip (a port forward took the port, or the instance was
+    # reset), stop before the first write and before any saved key is sent.
+    if existing.company_id and not any(c.get("id") == existing.company_id for c in companies):
+        raise ConfigError(
+            f"company {existing.company_id} recorded for source {existing.source} does not exist at {board.origin}: "
+            "the address reaches a different Paperclip instance, or the instance was reset. Nothing was changed. "
+            "Check the address with `pagent source list`; if the instance was reset on purpose, delete the source file and bootstrap again."
+        )
+
     flags = board.get("/instance/settings/experimental")
     if not flags.get("enableIsolatedWorkspaces"):
         board.patch("/instance/settings/experimental", {"enableIsolatedWorkspaces": True})
         log.append("enabled experimental isolated workspaces")
 
-    company = _find(items(board.get("/companies")), "name", COMPANY_NAME)
+    company = _find(companies, "name", COMPANY_NAME)
     if not company:
         company = board.post("/companies", {"name": COMPANY_NAME, "description": "Personal agent control plane (Hermes -> Paperclip -> Codex)."})
         log.append(f"created company {company['id']}")

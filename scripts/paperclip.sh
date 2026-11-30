@@ -34,6 +34,11 @@ export PAGENTOS_HOME="$ROOT"
 export PATH="$RUNTIME/bin:$NODE_BIN:/usr/bin:/bin:/usr/sbin:/sbin"
 # 不把 API 计费凭证带进 Paperclip 启动的 Agent（保持订阅认证）
 unset OPENAI_API_KEY CODEX_API_KEY ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
+# 不把客户端配置带进服务器：Paperclip 会把环境中的 PAPERCLIP_API_URL 当作发给 Agent 的 API 地址
+# （实测：该地址被端口转发占用时，Agent 的请求和运行令牌发到了另一个实例）；PAGENT_*（含 key）
+# 会被 Agent 子进程继承。pagent 的源配置见 docs/deployment.md。
+unset PAPERCLIP_API_URL PAPERCLIP_API_KEY
+for v in $(compgen -e | grep '^PAGENT_' || true); do unset "$v"; done
 
 require_install() {
   [ -x "$NODE_BIN/node" ] || { echo "missing Node: run scripts/install-node.sh" >&2; exit 1; }
