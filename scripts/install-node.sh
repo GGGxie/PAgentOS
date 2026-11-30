@@ -15,6 +15,16 @@ case "$(uname -s)-$(uname -m)" in
   *) echo "unsupported platform: $(uname -s)-$(uname -m)" >&2; exit 1 ;;
 esac
 
+# Node.js 18 起官方 Linux 二进制要求 glibc >= 2.28；更旧的系统（例如 CentOS 7 的 2.17）装上也无法运行
+if [ "$(uname -s)" = Linux ]; then
+  GLIBC="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')"
+  if [ -n "$GLIBC" ] && [ "$(printf '%s\n2.28\n' "$GLIBC" | sort -V | head -n 1)" != "2.28" ]; then
+    echo "glibc $GLIBC is older than 2.28: the official Node.js $NODE_VERSION binary cannot run on this machine." >&2
+    echo "Run Paperclip in Docker instead (docs/deployment.md)." >&2
+    exit 1
+  fi
+fi
+
 NAME="node-${NODE_VERSION}-${PLATFORM}"
 TARGET="$TOOLCHAIN/$NAME"
 if [ -x "$TARGET/bin/node" ]; then
@@ -32,7 +42,11 @@ curl -fsSL --retry 3 -o "$TMP/SHASUMS256.txt" "$BASE/SHASUMS256.txt"
 curl -fsSL --retry 3 -o "$TMP/$NAME.tar.gz" "$BASE/$NAME.tar.gz"
 
 EXPECTED="$(grep " $NAME.tar.gz\$" "$TMP/SHASUMS256.txt" | awk '{print $1}')"
-ACTUAL="$(shasum -a 256 "$TMP/$NAME.tar.gz" | awk '{print $1}')"
+if command -v sha256sum >/dev/null; then
+  ACTUAL="$(sha256sum "$TMP/$NAME.tar.gz" | awk '{print $1}')"
+else
+  ACTUAL="$(shasum -a 256 "$TMP/$NAME.tar.gz" | awk '{print $1}')"
+fi
 if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
   echo "sha256 mismatch for $NAME.tar.gz (expected=$EXPECTED actual=$ACTUAL)" >&2
   exit 1

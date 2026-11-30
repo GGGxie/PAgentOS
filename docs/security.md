@@ -71,7 +71,7 @@ Phase 1 的威胁模型是"Agent 会犯错、会被误导，但不是有意对�
 3. **执行者可以修改测试以外的行为来"通过"测试**（例如按调用方返回不同结果）。受保护路径只能防止修改测试文件本身。需要人工审阅 diff 后再合并。（[#28](https://github.com/GGGxie/PAgentOS/issues/28)）
 4. **Hermes terminal 工具可读取 `.runtime/pagent.env`。** 同一 OS 用户下无法隔离。（[#27](https://github.com/GGGxie/PAgentOS/issues/27)）
 5. **Hermes Kanban dispatcher** 在 default profile 中仍开启（当前看板为空）。`pagentos` profile 由 `setup-profile.sh` 创建时会关闭它。（[#24](https://github.com/GGGxie/PAgentOS/issues/24)）
-6. **Paperclip 地址被别的服务占用时，key 会发给占用者。** Paperclip 的健康检查不提供实例标识，pagent 无法在发送 key 之前确认对端就是配置的实例。对端不接受时命令失败（HTTP 401），不会写入，但 key 已经发出。端口转发和 Paperclip 的自动换端口会造成这种情况（见 [deployment.md](deployment.md)"Paperclip 端口被占用"）。
+6. **Paperclip 地址被别的服务占用时，key 会发给占用者。** Paperclip 的健康检查不提供实例标识，pagent 无法在发送 key 之前确认对端就是配置的实例。对端不接受时命令失败（HTTP 401），不会写入，但 key 已经发出。启动脚本拒绝在被占用的端口上启动，避免了 Paperclip 自动换端口造成的偏移；Paperclip 停止期间端口被别的程序占用的情况仍然存在（见 [deployment.md](deployment.md)"端口"）。
 7. **多人共用的机器上不能用 `local_trusted`。** 这种模式下，同一台机器上任何用户访问回环端口都等同 board。开发机部署必须改用 `authenticated` 模式（[#34](https://github.com/GGGxie/PAgentOS/issues/34)）。
 8. **Codex 进程持有网关 key。** key 以 `OPENAI_API_KEY` 注入 Codex Engineer 的进程。Codex 执行的命令能否读到它，取决于 Codex 的 `shell_environment_policy`（默认排除名称含 KEY、SECRET、TOKEN 的变量），这一点尚未在 0.160.0 上验证。验收器和其他代理拿不到这个 key。（[#33](https://github.com/GGGxie/PAgentOS/issues/33)）
 

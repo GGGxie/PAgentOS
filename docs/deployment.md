@@ -6,7 +6,7 @@
 
 | 依赖 | 版本 | 说明 |
 |---|---|---|
-| macOS arm64 | — | 已验证环境；开发机（Linux x86_64）上的部署见 [#34](https://github.com/GGGxie/PAgentOS/issues/34) |
+| macOS arm64 | — | 已验证环境。Linux 需要 glibc ≥ 2.28（Node 24 官方二进制的要求，`install-node.sh` 会检查）；开发机是 CentOS 7（glibc 2.17），只能用 Docker，见 [#34](https://github.com/GGGxie/PAgentOS/issues/34) |
 | git | 2.39+ | 系统自带 |
 | uv | 0.9+ | 安装 pagent 的 Python 环境 |
 | Python | 3.11+（uv 管理） | pagent；测试仓库用系统 `python3`（3.9+） |
@@ -80,20 +80,22 @@ bin/pagent info                                                               # 
 
 pagent、Paperclip、Codex 和验收器运行在同一台机器上：bootstrap 写进代理配置的是这台机器上的路径，验收器要在任务的 worktree 里跑测试。日常使用部署在开发机上（Linux，多人共用，见 [#34](https://github.com/GGGxie/PAgentOS/issues/34)）；Mac 只用于开发本项目（单元测试、模拟流水线）。
 
-### Paperclip 端口被占用
+### 端口
 
-Paperclip 发现端口被占用时会改用下一个空闲端口，`.runtime/pagent.env` 里的地址不会跟着变。实测：IDE 把开发机上的 Paperclip 转发到本机 3100 后，本机实例启动在了 3102。这时：
+Paperclip 自己遇到端口被占用时，会悄悄换到下一个空闲端口，而 `.runtime/pagent.env` 里的地址不会跟着变。实测：IDE 把开发机上的 Paperclip 转发到本机 3100 后，本机实例启动在了 3102，pagent 连到了开发机。所以 `scripts/paperclip.sh start|run` 发现端口被占用时直接拒绝启动。换端口：
 
-- 普通命令会因为 key 不被接受而失败（HTTP 401），输出会提示检查地址；
-- bootstrap 发现配置中的公司在目标实例上不存在，会在任何写操作之前停止。
+```bash
+PORT=3200 ./scripts/paperclip.sh start                   # 写入实例配置，之后不带 PORT 也用 3200
+bin/pagent bootstrap --url http://127.0.0.1:3200         # 同一个实例，公司校验会通过
+```
 
-看启动日志的 `Server` 行确认实际端口，然后二选一：释放端口后重启 Paperclip；或运行 `bin/pagent bootstrap --url http://127.0.0.1:<端口>` 改写地址（同一个实例，公司校验会通过）。
+如果地址已经指向了别的实例：普通命令会因为 key 不被接受而失败（HTTP 401，输出提示检查地址）；bootstrap 发现配置中的公司在目标实例上不存在，会在任何写操作之前停止。
 
 ## 运行时布局
 
 | 项 | 值 |
 |---|---|
-| Paperclip UI / API | `http://127.0.0.1:3100`（只监听回环地址；端口被占用时 Paperclip 自动改用下一个空闲端口） |
+| Paperclip UI / API | `http://127.0.0.1:3100`（只监听回环地址；端口保存在实例配置里，`PORT=<端口>` 启动时更换，见"端口"） |
 | 内嵌 PostgreSQL | `127.0.0.1:54329`，数据在 `.runtime/paperclip/instances/pagentos/db` |
 | Paperclip 配置 | `.runtime/paperclip/instances/pagentos/config.json` |
 | 数据库备份 | `.runtime/paperclip/instances/pagentos/data/backups`（Paperclip 每小时自动备份） |
@@ -140,6 +142,7 @@ Paperclip 每小时自动备份数据库（纯 SQL，gzip），保留 30 天，�
 | `doctor` 报 Node 版本错误 | 没有使用项目内 Node | 通过 `scripts/paperclip.sh` 启动 |
 | 验收器或 bootstrap 报 `codex link is broken` / `codex binary not found` | `.runtime/bin/codex` 链接失效，或 Paperclip 依赖未安装 | `./scripts/paperclip.sh ensure-codex`（`run` 启动时也会自动修复） |
 | `Cross-issue writes need a run` | 代理 key 在心跳运行外修改任务 | 预期行为；`pagent cancel` 使用 board key |
-| 命令返回 HTTP 401，提示检查地址 | `pagent.env` 里的地址指向了另一个实例（端口被转发占用），或 key 已撤销 | 见上文"Paperclip 端口被占用" |
+| 命令返回 HTTP 401，提示检查地址 | `pagent.env` 里的地址指向了另一个实例（端口被转发占用），或 key 已撤销 | 见上文"端口" |
+| `port … is already in use` | 端口被其他程序或端口转发占用 | 释放端口，或 `PORT=<端口> ./scripts/paperclip.sh start` 后 `bin/pagent bootstrap --url …` |
 | bootstrap 报 `company … does not exist at …` | 同上，或实例被重置 | 地址正确且实例确实重置过时，删除 `.runtime/pagent.env` 后重新 bootstrap |
 | 代理运行失败：`Agent token did not verify` | Paperclip 进程环境里有指向别处的 `PAPERCLIP_API_URL`，代理把请求发到了另一个实例 | 用 `scripts/paperclip.sh` 启动（会清除该变量） |
