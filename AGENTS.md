@@ -30,13 +30,14 @@
 
 ```bash
 uv sync
-uv run pytest -q
+uv run pytest -q                                  # 单元测试（集成测试默认跳过）
+PAGENT_IT=1 uv run pytest -q -m integration       # 真实 Paperclip 集成测试（需 Paperclip 运行并已 bootstrap）
 bin/pagent --help
 ```
 
 ## 规则
 
-- 每次修改后运行 `uv run pytest -q`；涉及 Paperclip 行为的改动还要跑 `evals/simulated/run.py`。
+- 每次修改后运行 `uv run pytest -q`；涉及 Paperclip 行为的改动还要运行集成测试。
 - 写请求不要自动重试；依赖 Paperclip 幂等 key 重放。
 - 子进程使用 argv 列表，不经过 shell。
 - 验收逻辑只能基于确定性信号（退出码、文件路径），不要引入 LLM 判断。

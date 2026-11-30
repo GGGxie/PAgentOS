@@ -62,6 +62,7 @@ bin/pagent cancel PER-8 --reason "需求变更"
 ## 测试
 
 ```bash
-uv run pytest -q                          # 单元测试
-.venv/bin/python evals/simulated/run.py   # 真实 Paperclip 流水线验证（需 Paperclip 运行）
+uv run pytest -q                                # 单元测试
+PAGENT_IT=1 uv run pytest -q -m integration     # 真实 Paperclip 集成测试（需 Paperclip 运行）
+.venv/bin/python evals/simulated/run.py         # 同样的场景，输出完整报告到 evals/simulated/results/
 ```

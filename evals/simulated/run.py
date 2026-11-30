@@ -78,45 +78,47 @@ def scenario_delegate(client, settings, executor_id, tag, name, mode, rounds):
                     request_id=f"sim:{tag}:{name}", max_review_rounds=rounds, assignee_agent_id=executor_id)
 
 
+SCENARIOS = ["approve", "reject_noop", "reject_tamper", "duplicate", "cancel"]
+SINGLE = {"approve": ("fix", 2), "reject_noop": ("noop", 1), "reject_tamper": ("tamper", 1)}
+
+
+def run_scenario(name: str, client: PaperclipClient, board_key_client: PaperclipClient, settings: Settings,
+                 executor_id: str, tag: str) -> dict:
+    """Run one scenario and return its raw result. Used by main() and tests/test_live_paperclip.py."""
+    if name in SINGLE:
+        mode, rounds = SINGLE[name]
+        created = scenario_delegate(client, settings, executor_id, tag, name, mode, rounds)
+        return {"delegate": created, "report": wait(client, settings, created["issue"]["id"], TERMINAL)}
+    if name == "duplicate":
+        first = scenario_delegate(client, settings, executor_id, tag, name, "fix", 2)
+        second = scenario_delegate(client, settings, executor_id, tag, name, "fix", 2)
+        report = wait(client, settings, first["issue"]["id"], TERMINAL)
+        time.sleep(5)
+        third = scenario_delegate(client, settings, executor_id, tag, name, "fix", 2)
+        final = build_report(client, settings, first["issue"]["id"])
+        return {"first": first, "second": second, "after_done": third, "report": final,
+                "same_issue": first["issue"]["id"] == second["issue"]["id"] == third["issue"]["id"],
+                "runs_after_completion": final["run_count"], "runs_at_completion": report["run_count"]}
+    if name == "cancel":
+        created = scenario_delegate(client, settings, executor_id, tag, name, "sleep", 1)
+        running = wait(client, settings, created["issue"]["id"], {"running"}, timeout=120)
+        cancelled = cancel_task(board_key_client, settings, created["issue"]["id"], "simulation: user cancelled")
+        time.sleep(5)
+        return {"delegate": created, "before_cancel": running["outcome"], "cancel": cancelled,
+                "report": build_report(client, settings, created["issue"]["id"])}
+    raise ValueError(f"unknown scenario {name}")
+
+
 def main(selected: list[str]) -> int:
     settings = Settings.load()
     tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     RESULTS.mkdir(parents=True, exist_ok=True)
     summary = {}
-    with PaperclipClient(settings.api_url) as board, PaperclipClient(settings.api_url, settings.api_key) as client:
+    with PaperclipClient(settings.api_url) as board, PaperclipClient(settings.api_url, settings.api_key) as client, \
+            PaperclipClient(settings.api_url, settings.board_api_key) as board_key_client:
         executor_id = ensure_executor(board, settings)
-        plan = {
-            "approve": ("fix", 2, TERMINAL),
-            "reject_noop": ("noop", 1, TERMINAL),
-            "reject_tamper": ("tamper", 1, TERMINAL),
-        }
-        for name in selected or ["approve", "reject_noop", "reject_tamper", "duplicate", "cancel"]:
-            if name in plan:
-                mode, rounds, until = plan[name]
-                created = scenario_delegate(client, settings, executor_id, tag, name, mode, rounds)
-                report = wait(client, settings, created["issue"]["id"], until)
-                result = {"delegate": created, "report": report}
-            elif name == "duplicate":
-                first = scenario_delegate(client, settings, executor_id, tag, "duplicate", "fix", 2)
-                second = scenario_delegate(client, settings, executor_id, tag, "duplicate", "fix", 2)
-                report = wait(client, settings, first["issue"]["id"], TERMINAL)
-                time.sleep(5)
-                third = scenario_delegate(client, settings, executor_id, tag, "duplicate", "fix", 2)
-                final = build_report(client, settings, first["issue"]["id"])
-                result = {"first": first, "second": second, "after_done": third, "report": final,
-                          "same_issue": first["issue"]["id"] == second["issue"]["id"] == third["issue"]["id"],
-                          "runs_after_completion": final["run_count"], "runs_at_completion": report["run_count"]}
-            elif name == "cancel":
-                created = scenario_delegate(client, settings, executor_id, tag, "cancel", "sleep", 1)
-                running = wait(client, settings, created["issue"]["id"], {"running"}, timeout=120)
-                with PaperclipClient(settings.api_url, settings.board_api_key) as board_key_client:
-                    cancelled = cancel_task(board_key_client, settings, created["issue"]["id"], "simulation: user cancelled")
-                time.sleep(5)
-                report = build_report(client, settings, created["issue"]["id"])
-                result = {"delegate": created, "before_cancel": running["outcome"], "cancel": cancelled, "report": report}
-            else:
-                print(f"unknown scenario {name}")
-                continue
+        for name in selected or SCENARIOS:
+            result = run_scenario(name, client, board_key_client, settings, executor_id, tag)
             (RESULTS / f"{name}.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str))
             outcome = result["report"]["outcome"]
             summary[name] = outcome

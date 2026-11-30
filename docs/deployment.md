@@ -65,7 +65,7 @@ integrations/hermes/setup-profile.sh --apply
 
 ```bash
 uv run pytest -q                                  # 单元测试（含真实 codex sandbox 测试）
-.venv/bin/python evals/simulated/run.py           # 真实 Paperclip + 模拟执行者的流水线验证
+PAGENT_IT=1 uv run pytest -q -m integration       # 真实 Paperclip + 模拟执行者的集成测试
 bin/pagent info                                   # Codex Engineer 应为 idle
 ```
 

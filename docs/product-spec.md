@@ -77,7 +77,7 @@ def idempotency_key(project_id: str, title: str, spec: AcceptanceSpec) -> str:
 ## Testing Strategy
 
 - 单元测试：`httpx.MockTransport` 模拟 Paperclip；临时 git 仓库测试 diff 与受保护路径检查。
-- 集成测试：针对本机真实 Paperclip（`PAGENT_IT=1` 时运行），覆盖幂等创建、验收器通过/退回、报告。尚未实现，目前由 `evals/simulated/run.py` 承担，见 [#19](https://github.com/GGGxie/PAgentOS/issues/19)。
+- 集成测试：`tests/test_live_paperclip.py`，针对本机真实 Paperclip（`PAGENT_IT=1 uv run pytest -q -m integration`），覆盖验收通过、无改动退回、篡改测试退回、重复委派、取消。执行者是模拟脚本，场景与 `evals/simulated/run.py` 共用。
 - 端到端：真实 Hermes + Paperclip + Codex，至少一次成功、一次失败，记录在 `evals/mvp/`。
 - Mock 测试结果不作为真实集成成功的证据。
 
