@@ -9,8 +9,8 @@
 | 能力 | 状态 | 证据 |
 |---|---|---|
 | Paperclip 本地部署（固定版本、项目内数据） | 完成 | `scripts/paperclip.sh status` |
-| pagent：委派、验收、报告、取消、bootstrap | 完成 | `uv run pytest -q`（49 项通过） |
-| 真实 Paperclip 流水线（模拟执行者） | 完成 | [evals/simulated/README.md](../evals/simulated/README.md) |
+| pagent：委派、验收、报告、取消、bootstrap、多项目 | 完成 | `uv run pytest -q`（56 项通过） |
+| 真实 Paperclip 流水线（模拟执行者） | 完成 | `PAGENT_IT=1 uv run pytest -q -m integration`（6 项通过）；[evals/simulated/README.md](../evals/simulated/README.md) |
 | Codex 真实执行 | 阻塞：需要用户为 Paperclip 登录 Codex（[#13](https://github.com/GGGxie/PAgentOS/issues/13)） | [#17](https://github.com/GGGxie/PAgentOS/issues/17) |
 | Hermes 真实调用 | 阻塞：需要用户确认 profile 与模型资源归属（[#14](https://github.com/GGGxie/PAgentOS/issues/14)、[#15](https://github.com/GGGxie/PAgentOS/issues/15)） | [#16](https://github.com/GGGxie/PAgentOS/issues/16) |
 
@@ -22,8 +22,8 @@
 
 - Hermes cron 定时汇报已委派任务（改动 default profile，需确认）：[#23](https://github.com/GGGxie/PAgentOS/issues/23)。
 - 在 default profile 关闭 Kanban dispatcher：[#24](https://github.com/GGGxie/PAgentOS/issues/24)。
-- 多个项目 / 真实仓库接入：[#20](https://github.com/GGGxie/PAgentOS/issues/20)。
-- 运维：开机自启 [#21](https://github.com/GGGxie/PAgentOS/issues/21)、异地备份 [#22](https://github.com/GGGxie/PAgentOS/issues/22)；代码精简 [#25](https://github.com/GGGxie/PAgentOS/issues/25)。
+- 已完成：多项目接入 [#20](https://github.com/GGGxie/PAgentOS/issues/20)、固定版本 Codex [#26](https://github.com/GGGxie/PAgentOS/issues/26)、代码精简 [#25](https://github.com/GGGxie/PAgentOS/issues/25)、备份命令与恢复演练（[#22](https://github.com/GGGxie/PAgentOS/issues/22) 的一部分）。
+- 等待用户决定：开机自启 [#21](https://github.com/GGGxie/PAgentOS/issues/21)、异地备份目录 [#22](https://github.com/GGGxie/PAgentOS/issues/22)。
 
 ## Phase 2：异构 Agent 与模型资源
 
