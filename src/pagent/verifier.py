@@ -99,7 +99,7 @@ def evaluate(spec: AcceptanceSpec | None, problem: str | None, workspace: str | 
         return {"verdict": "fail", "reasons": reasons, **evidence}
 
     try:
-        changes = collect_changes(workspace, spec.base_sha)
+        changes = collect_changes(workspace, spec.base_sha, base_ref=spec.base_ref)
     except GitError as exc:
         reasons.append(f"could not read workspace changes: {exc}")
         return {"verdict": "fail", "reasons": reasons, **evidence}

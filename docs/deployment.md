@@ -43,7 +43,19 @@ integrations/hermes/setup-profile.sh
 integrations/hermes/setup-profile.sh --apply
 ```
 
-`bin/pagent bootstrap` 会创建或收敛：公司 `Personal Agent OS`、目标、项目 `sample-app`（工作区 + git worktree 策略）、代理 `Hermes`/`Codex Engineer`/`Acceptance Verifier`、两个 API key，并写入 `.runtime/pagent.env`（权限 600）。如果 Codex 在登录前已被 Paperclip 验证失败，重新运行 bootstrap 会触发一次重新验证。
+`bin/pagent bootstrap` 会创建或收敛：公司 `Personal Agent OS`、目标、默认项目 `sample-app`（工作区 + git worktree 策略）、代理 `Hermes`/`Codex Engineer`/`Acceptance Verifier`、两个 API key，并写入 `.runtime/pagent.env`（权限 600）。如果 Codex 在登录前已被 Paperclip 验证失败，重新运行 bootstrap 会触发一次重新验证。
+
+### 接入更多仓库
+
+```bash
+bin/pagent bootstrap --project my-service --repo ~/code/my-service            # 基础分支默认取仓库当前分支
+bin/pagent bootstrap --project my-service --repo ~/code/my-service --base-ref develop
+bin/pagent info                                                               # 查看全部项目
+```
+
+- 每个项目绑定一个本地仓库，worktree 从 `--base-ref` 创建，统一放在 `.runtime/worktrees`。项目已绑定其他仓库时 bootstrap 会报错，不会改绑。
+- 项目信息只存在 Paperclip 中；pagent 按名称实时查询，本地只记录默认项目。
+- Codex 对仓库只有 worktree 内的写权限，不会推送或合并；仓库的远端和凭证保持不变。
 
 ## 运行时布局
 

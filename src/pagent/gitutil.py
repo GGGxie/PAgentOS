@@ -85,8 +85,9 @@ class WorkspaceChanges:
         return sorted(set(self.tracked) | set(self.untracked))
 
 
-def collect_changes(repo: str | Path, base_sha: str | None, *, max_diff_bytes: int = 200_000) -> WorkspaceChanges:
-    base, source = resolve_base(repo, base_sha)
+def collect_changes(repo: str | Path, base_sha: str | None, *, base_ref: str | None = None,
+                    max_diff_bytes: int = 200_000) -> WorkspaceChanges:
+    base, source = resolve_base(repo, base_sha, base_ref or "main")
     head = head_sha(repo)
     branch = current_branch(repo)
     flags = ["--no-ext-diff", "--no-textconv", "--no-color"]

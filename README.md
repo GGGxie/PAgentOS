@@ -39,7 +39,8 @@ integrations/hermes/setup-profile.sh --apply
 
 ```bash
 bin/pagent info
-bin/pagent delegate --title "..." --criterion "..." --check "python3 -m unittest -q" --protect tests/
+bin/pagent bootstrap --project my-service --repo ~/code/my-service   # 接入一个新仓库
+bin/pagent delegate --project my-service --title "..." --criterion "..." --check "python3 -m unittest -q" --protect tests/
 bin/pagent list
 bin/pagent report PER-7 --diff
 bin/pagent cancel PER-8 --reason "需求变更"

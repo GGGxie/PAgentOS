@@ -45,6 +45,7 @@ class AcceptanceSpec(BaseModel):
     protected_paths: list[str] = Field(default_factory=list, max_length=50)
     require_changes: bool = True
     base_sha: str | None = None
+    base_ref: str | None = None
 
     @field_validator("criteria")
     @classmethod
@@ -71,8 +72,9 @@ class AcceptanceSpec(BaseModel):
         return out
 
     def fingerprint(self) -> str:
-        """Hash of the parts that define the request (base_sha excluded)."""
-        data = self.model_dump(exclude={"base_sha"})
+        """Hash of the parts that define the request. Repository state (base_sha,
+        base_ref) is excluded so a replay matches the original task."""
+        data = self.model_dump(exclude={"base_sha", "base_ref"})
         canonical = json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

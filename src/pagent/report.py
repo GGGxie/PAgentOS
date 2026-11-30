@@ -14,6 +14,7 @@ from .acceptance import ACCEPTANCE_KEY, VERIFICATION_KEY, VERIFICATION_TAG, Spec
 from .config import Settings
 from .delegate import summarize_issue
 from .paperclip import PaperclipClient, PaperclipError, items
+from .projects import list_projects, resolve_project
 
 UNAVAILABLE = "unavailable"
 ACTIVE_RUN_STATUSES = {"queued", "scheduled_retry", "running"}
@@ -114,6 +115,7 @@ def read_verification(client: PaperclipClient, issue_id: str, verifier_id: str |
         "run_id": data.get("run_id"),
         "head_sha": data.get("head_sha"),
         "base_sha": data.get("base_sha"),
+        "base_source": data.get("base_source"),
         "branch": data.get("branch"),
         "workspace": data.get("workspace"),
         "changed_files": data.get("changed_files", []),
@@ -275,13 +277,18 @@ def _log_tail(client: PaperclipClient, run: dict[str, Any], limit: int) -> Any:
         return UNAVAILABLE
 
 
-def list_tasks(client: PaperclipClient, settings: Settings, *, status: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
-    rows = items(client.get(f"/companies/{settings.company_id}/issues", projectId=settings.project_id, status=status, limit=limit))
+def list_tasks(client: PaperclipClient, settings: Settings, *, project_name: str | None = None,
+               status: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    """Tasks of one project, or of every project in the company when project_name is None."""
+    projects = {p["id"]: p["name"] for p in list_projects(client, settings)}
+    project_id = resolve_project(client, settings, project_name)["id"] if project_name else None
+    rows = items(client.get(f"/companies/{settings.company_id}/issues", projectId=project_id, status=status, limit=limit))
     names = _agent_names(client, settings)
     return [
         {
             "identifier": r.get("identifier"),
             "id": r.get("id"),
+            "project": projects.get(r.get("projectId"), r.get("projectId")),
             "title": r.get("title"),
             "status": r.get("status"),
             "assignee": names.get(r.get("assigneeAgentId"), r.get("assigneeAgentId")) or r.get("assigneeUserId"),

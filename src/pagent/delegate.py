@@ -22,8 +22,9 @@ from typing import Any
 
 from .acceptance import ACCEPTANCE_KEY, AcceptanceSpec, SpecError, parse_acceptance, render_acceptance, shell_display
 from .config import Settings
-from .gitutil import GitError, head_sha
+from .gitutil import GitError, git
 from .paperclip import PaperclipClient, PaperclipError
+from .projects import resolve_project
 
 REQUEST_MARKER = "pagent-request"
 
@@ -80,27 +81,26 @@ def delegate(
     priority: str = "medium",
     max_review_rounds: int = 2,
     assignee_agent_id: str | None = None,
+    project_name: str | None = None,
 ) -> dict[str, Any]:
-    settings.require("company_id", "project_id", "codex_agent_id", "verifier_agent_id")
+    settings.require("company_id", "codex_agent_id", "verifier_agent_id")
     if not 1 <= max_review_rounds <= 10:
         raise ValueError("max_review_rounds must be between 1 and 10")
     title = title.strip()
     if not title:
         raise ValueError("title is required")
 
-    if settings.repo_path and spec.base_sha is None:
-        try:
-            spec = spec.model_copy(update={"base_sha": head_sha(settings.repo_path)})
-        except (GitError, OSError):
-            pass
+    project = resolve_project(client, settings, project_name)
+    if spec.base_sha is None:
+        spec = spec.model_copy(update=_repo_base(project))
 
-    key = idempotency_key(settings.project_id, title, spec, request_id)
+    key = idempotency_key(project["id"], title, spec, request_id)
     body = {
         "title": title,
         "description": render_description(description, spec, key),
         "status": "todo",
         "priority": priority,
-        "projectId": settings.project_id,
+        "projectId": project["id"],
         "goalId": settings.goal_id,
         "assigneeAgentId": assignee_agent_id or settings.codex_agent_id,
         # Agent keys may not set responsibleUserId; Paperclip derives it from the
@@ -128,10 +128,24 @@ def delegate(
 
     return {
         "issue": summarize_issue(issue, client.origin),
+        "project": {"name": project["name"], "repo_path": project["repo_path"], "base_ref": project["base_ref"]},
         "deduplicated": deduplicated,
         "idempotency_key": key,
         "steps": steps,
     }
+
+
+def _repo_base(project: dict[str, Any]) -> dict[str, Any]:
+    """Commit the task starts from: the project's base ref in its local repository."""
+    base_ref = project.get("base_ref")
+    update: dict[str, Any] = {"base_ref": base_ref}
+    repo = project.get("repo_path")
+    if repo:
+        try:
+            update["base_sha"] = git(repo, "rev-parse", "--verify", f"{base_ref or 'HEAD'}^{{commit}}").strip()
+        except (GitError, OSError):
+            pass
+    return update
 
 
 def _ensure_acceptance(client: PaperclipClient, issue_id: str, spec: AcceptanceSpec, steps: list[str]) -> None:

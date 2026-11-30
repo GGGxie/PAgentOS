@@ -73,7 +73,7 @@ sequenceDiagram
 | 对象 | 权威系统 | pagent 的角色 |
 |---|---|---|
 | 个人记忆、偏好、对话 | Hermes | 不读取、不写入 |
-| 目标、项目、任务状态、依赖 | Paperclip | 只通过 API 读写，不缓存 |
+| 目标、项目、任务状态、依赖 | Paperclip | 只通过 API 读写，不缓存；项目按名称实时解析，本地只记录默认项目 |
 | Agent 注册、运行记录、日志 | Paperclip | 只读 |
 | 验收规格 | Paperclip 文档 `acceptance` | 创建时写入一次；验收器校验作者 |
 | 验收证据与结论 | Paperclip 文档 `verification` + 评审决定 | 验收器写入 |

@@ -26,9 +26,12 @@ class FakePaperclip:
         self.revisions: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self.runs: dict[str, dict[str, Any]] = {}
         self.comments: dict[str, list[dict[str, Any]]] = {}
+        self.projects: dict[str, dict[str, Any]] = {}
+        self.add_project("proj1", "sample-app", repo_path=None, base_ref="main")
         self.calls: list[tuple[str, str]] = []
         self.bodies: list[dict[str, Any]] = []
         self.fail_next: list[int] = []
+        self.fail_on: dict[tuple[str, str], list[int]] = {}
         self.counter = 0
 
     # -- helpers -----------------------------------------------------------
@@ -43,6 +46,13 @@ class FakePaperclip:
                 return issue
         return None
 
+    def add_project(self, project_id: str, name: str, *, repo_path: str | None, base_ref: str = "main") -> None:
+        self.projects[project_id] = {
+            "id": project_id, "name": name, "archivedAt": None,
+            "primaryWorkspace": {"cwd": repo_path, "repoRef": base_ref} if repo_path else None,
+            "executionWorkspacePolicy": {"workspaceStrategy": {"type": "git_worktree", "baseRef": base_ref}},
+        }
+
     def add_doc_revision(self, issue_id: str, key: str, body: str, *, agent: str | None, user: str | None = None) -> None:
         rev = {"id": str(uuid.uuid4()), "createdByAgentId": agent, "createdByUserId": user, "body": body}
         self.revisions.setdefault((issue_id, key), []).insert(0, rev)
@@ -54,10 +64,15 @@ class FakePaperclip:
         self.calls.append((method, path))
         if self.fail_next:
             return httpx.Response(self.fail_next.pop(0), json={"error": "injected"})
+        if self.fail_on.get((method, path)):
+            return httpx.Response(self.fail_on[(method, path)].pop(0), json={"error": "injected"})
         body = json.loads(request.content) if request.content else None
         if body is not None and method != "GET":
             self.bodies.append(dict(body))
         actor = self.actor_agent_id
+
+        if re.fullmatch(r"/companies/[^/]+/projects", path):
+            return httpx.Response(200, json=list(self.projects.values()))
 
         if m := re.fullmatch(r"/companies/([^/]+)/issues", path):
             if method == "POST":
@@ -74,7 +89,9 @@ class FakePaperclip:
                 if key:
                     self.keys[key] = issue["id"]
                 return httpx.Response(201, json=issue)
-            return httpx.Response(200, json=list(self.issues.values()))
+            project_id = request.url.params.get("projectId")
+            rows = [i for i in self.issues.values() if not project_id or i.get("projectId") == project_id]
+            return httpx.Response(200, json=rows)
 
         if m := re.fullmatch(r"/issues/([^/]+)/documents/([^/]+)/revisions", path):
             issue = self._resolve(m.group(1))

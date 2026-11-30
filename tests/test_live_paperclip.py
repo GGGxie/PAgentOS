@@ -12,13 +12,18 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from pagent.bootstrap import ensure_project
 from pagent.config import Settings
 from pagent.paperclip import PaperclipClient
+
+from conftest import FIXTURE, git
 
 pytestmark = [
     pytest.mark.integration,
@@ -36,7 +41,7 @@ def _load_simulation():
 
 
 @pytest.fixture(scope="module")
-def live():
+def ctx():
     settings = Settings.load()
     settings.require("api_key", "board_api_key", "company_id", "project_id", "verifier_agent_id", "worktree_root")
     sim = _load_simulation()
@@ -45,11 +50,16 @@ def live():
             PaperclipClient(settings.api_url, settings.api_key) as client, \
             PaperclipClient(settings.api_url, settings.board_api_key) as board_key:
         executor_id = sim.ensure_executor(board, settings)
+        yield SimpleNamespace(settings=settings, sim=sim, tag=tag, board=board, client=client,
+                              board_key=board_key, executor_id=executor_id)
 
-        def run(name: str) -> dict:
-            return sim.run_scenario(name, client, board_key, settings, executor_id, tag)
 
-        yield run, settings
+@pytest.fixture(scope="module")
+def live(ctx):
+    def run(name: str) -> dict:
+        return ctx.sim.run_scenario(name, ctx.client, ctx.board_key, ctx.settings, ctx.executor_id, ctx.tag)
+
+    return run, ctx.settings
 
 
 def test_fixed_code_is_accepted_with_trusted_evidence(live):
@@ -96,3 +106,41 @@ def test_cancel_stops_the_running_task(live):
     assert result["cancel"]["changed"] is True
     assert result["report"]["outcome"] == "cancelled"
     assert result["report"]["runs"][0]["status"] == "cancelled"
+
+
+SECOND_PROJECT = "it-second-app"
+
+
+def _second_repo() -> Path:
+    """A second local repository whose base branch is `trunk`, built once from the fixture."""
+    repo = ROOT / ".runtime" / "repos" / SECOND_PROJECT
+    if not (repo / ".git").exists():
+        shutil.copytree(FIXTURE, repo, ignore=shutil.ignore_patterns("__pycache__"))
+        (repo / "gitignore").rename(repo / ".gitignore")
+        git(repo, "init", "-q", "-b", "trunk")
+        git(repo, "add", "-A")
+        git(repo, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init")
+    return repo
+
+
+def test_second_repository_project_on_non_main_branch(ctx):
+    repo = _second_repo()
+    trunk_before = git(repo, "rev-parse", "trunk").strip()
+    project = ensure_project(ctx.board, ctx.settings.company_id, ctx.settings.goal_id, name=SECOND_PROJECT,
+                             repo_path=repo, base_ref="trunk", worktree_root=Path(ctx.settings.worktree_root), log=[])
+
+    created = ctx.sim.scenario_delegate(ctx.client, ctx.settings, ctx.executor_id, ctx.tag, "second-project", "fix", 2,
+                                        project_name=SECOND_PROJECT)
+    assert created["project"] == {"name": SECOND_PROJECT, "repo_path": str(repo), "base_ref": "trunk"}
+    report = ctx.sim.wait(ctx.client, ctx.settings, created["issue"]["id"], ctx.sim.TERMINAL)
+
+    assert report["outcome"] == "accepted", report["outcome_reason"]
+    issue = ctx.client.get(f"/issues/{created['issue']['id']}")
+    assert issue["projectId"] == project["id"]
+    assert report["acceptance"]["base_ref"] == "trunk"
+    assert report["acceptance"]["base_sha"] == trunk_before
+    verification = report["verification"]
+    assert verification["base_source"] == "acceptance.base_sha"
+    assert verification["workspace"].startswith(ctx.settings.worktree_root)
+    assert verification["changed_files"] == ["inventory/pagination.py"]
+    assert git(repo, "rev-parse", "trunk").strip() == trunk_before

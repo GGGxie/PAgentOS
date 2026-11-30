@@ -72,10 +72,11 @@ def wait(client: PaperclipClient, settings: Settings, ref: str, until: set[str],
     return report
 
 
-def scenario_delegate(client, settings, executor_id, tag, name, mode, rounds):
+def scenario_delegate(client, settings, executor_id, tag, name, mode, rounds, project_name=None):
     return delegate(client, settings, title=f"[sim] {name}: fix pagination off-by-one",
                     description=f"Simulation scenario `{name}`.\n\n<!-- sim-mode: {mode} -->", spec=spec(),
-                    request_id=f"sim:{tag}:{name}", max_review_rounds=rounds, assignee_agent_id=executor_id)
+                    request_id=f"sim:{tag}:{name}", max_review_rounds=rounds, assignee_agent_id=executor_id,
+                    project_name=project_name)
 
 
 SCENARIOS = ["approve", "reject_noop", "reject_tamper", "duplicate", "cancel"]

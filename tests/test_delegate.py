@@ -69,8 +69,6 @@ def test_reused_request_id_with_different_spec_is_rejected(client, fake, setting
 
 
 def test_crash_before_spec_write_is_recovered_by_replay(client, fake, settings):
-    fake.fail_next = [201]  # placeholder so the first POST goes through normally below
-    fake.fail_next = []
     out = delegate(client, settings, title="t", description="", spec=SPEC)
     issue_id = out["issue"]["id"]
     del fake.docs[(issue_id, "acceptance")]  # pretend the PUT never happened
@@ -81,8 +79,67 @@ def test_crash_before_spec_write_is_recovered_by_replay(client, fake, settings):
 
 
 def test_write_errors_are_not_retried(client, fake, settings):
-    fake.fail_next = [503]
+    fake.fail_on[("POST", "/companies/co1/issues")] = [503]
     with pytest.raises(PaperclipError):
         delegate(client, settings, title="t", description="", spec=SPEC)
     assert fake.calls.count(("POST", "/companies/co1/issues")) == 1
     assert fake.issues == {}
+
+
+# -- projects ---------------------------------------------------------------------
+
+def _repo_on_branch(tmp_path, branch):
+    from conftest import git
+
+    repo = tmp_path / f"repo-{branch}"
+    repo.mkdir()
+    (repo / "a.txt").write_text("a\n")
+    git(repo, "init", "-q", "-b", branch)
+    git(repo, "add", "-A")
+    git(repo, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init")
+    return repo, git(repo, "rev-parse", branch).strip()
+
+
+def test_delegate_to_named_project_uses_its_repo_and_base_ref(client, fake, settings, tmp_path):
+    repo, sha = _repo_on_branch(tmp_path, "trunk")
+    fake.add_project("proj2", "billing-service", repo_path=str(repo), base_ref="trunk")
+    out = delegate(client, settings, title="Fix pagination", description="", spec=SPEC, project_name="Billing-Service")
+    issue = fake.issues[out["issue"]["id"]]
+    assert issue["projectId"] == "proj2"
+    assert out["project"] == {"name": "billing-service", "repo_path": str(repo), "base_ref": "trunk"}
+    stored = parse_acceptance(fake.docs[(issue["id"], "acceptance")]["body"])
+    assert (stored.base_sha, stored.base_ref) == (sha, "trunk")
+
+
+def test_same_request_in_another_project_is_a_different_task(client, fake, settings, tmp_path):
+    fake.add_project("proj2", "billing-service", repo_path=None)
+    a = delegate(client, settings, title="t", description="", spec=SPEC)
+    b = delegate(client, settings, title="t", description="", spec=SPEC, project_name="billing-service")
+    assert a["issue"]["id"] != b["issue"]["id"]
+
+
+def test_unknown_project_lists_available_names(client, fake, settings):
+    from pagent.config import ConfigError
+
+    with pytest.raises(ConfigError) as err:
+        delegate(client, settings, title="t", description="", spec=SPEC, project_name="nope")
+    assert "available projects: sample-app" in str(err.value)
+    assert fake.issues == {}
+
+
+def test_repository_state_does_not_change_the_fingerprint():
+    older = SPEC.model_copy(update={"base_sha": "a" * 40})
+    newer = SPEC.model_copy(update={"base_sha": "b" * 40, "base_ref": "trunk"})
+    assert older.fingerprint() == newer.fingerprint() == SPEC.fingerprint()
+
+
+def test_list_covers_all_projects_unless_filtered(client, fake, settings):
+    from pagent.report import list_tasks
+
+    fake.add_project("proj2", "billing-service", repo_path=None)
+    delegate(client, settings, title="a", description="", spec=SPEC)
+    delegate(client, settings, title="b", description="", spec=SPEC, project_name="billing-service")
+    everything = list_tasks(client, settings)
+    assert sorted(t["project"] for t in everything) == ["billing-service", "sample-app"]
+    only = list_tasks(client, settings, project_name="billing-service")
+    assert [t["title"] for t in only] == ["b"]

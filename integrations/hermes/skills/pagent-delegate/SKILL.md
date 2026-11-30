@@ -13,9 +13,9 @@ description: 把编码任务（修 Bug、改代码）委派给 Paperclip 上的 
 
 | 命令 | 用途 |
 |---|---|
-| `pagent info` | 项目、测试仓库路径（`project.repo_path`）、执行者与验收器 |
-| `pagent delegate ...` | 创建任务（幂等） |
-| `pagent list` | 任务列表 |
+| `pagent info` | 全部项目（`projects[].name / repo_path / base_ref / default`）、执行者与验收器 |
+| `pagent delegate --project <名称> ...` | 在指定项目创建任务（幂等） |
+| `pagent list [--project <名称>]` | 任务列表（默认全部项目） |
 | `pagent status <ID>` | 简要状态 |
 | `pagent report <ID> [--diff] [--log-bytes 2000]` | 完整证据 |
 | `pagent cancel <ID> --reason "..."` | 取消（仅在用户明确要求时） |
@@ -24,7 +24,7 @@ description: 把编码任务（修 Bug、改代码）委派给 Paperclip 上的 
 
 ## 委派流程
 
-1. `pagent info` 取得测试仓库路径。
+1. `pagent info` 列出项目。按用户说的仓库选择项目，用它的 `repo_path`；用户没有指明时用 `default: true` 的项目，并在回复中说明用的是哪个项目。用户提到的仓库不在列表里时，告诉用户需要先运行 `pagent bootstrap --project <名称> --repo <路径>`，不要自己执行。
 2. 只读检查仓库：阅读代码，运行现有测试（例如 `cd <repo_path> && python3 -m unittest -q`）。**不要修改仓库**，也不要在仓库里 commit。
 3. 选定一个问题，写出验收标准：
    - 2–5 条，每条可验证，描述行为而不是实现。
@@ -34,6 +34,7 @@ description: 把编码任务（修 Bug、改代码）委派给 Paperclip 上的 
 
 ```bash
 "$PAGENTOS_HOME/bin/pagent" delegate \
+  --project sample-app \
   --title "修复 paginate 页码偏移：第 1 页返回了第 2 页的数据" \
   --description "现象、定位到的代码位置、复现命令和输出摘要" \
   --criterion "paginate(items, 1, n) 返回前 n 个元素" \
@@ -44,7 +45,7 @@ description: 把编码任务（修 Bug、改代码）委派给 Paperclip 上的 
   --request-id "<来源消息 ID，没有就省略>"
 ```
 
-5. 告诉用户：任务编号（`issue.identifier`）、链接（`issue.url`）、验收标准，并说明不会自动合并。
+5. 告诉用户：项目（`project.name`）、任务编号（`issue.identifier`）、链接（`issue.url`）、验收标准，并说明不会自动合并。
 
 重复执行同一委派是安全的：返回 `deduplicated: true` 表示任务已存在，没有新建。
 

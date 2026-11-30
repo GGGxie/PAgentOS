@@ -43,10 +43,23 @@ def _read_text_arg(value: str | None) -> str | None:
 def cmd_bootstrap(args: argparse.Namespace, settings: Settings) -> int:
     from .bootstrap import bootstrap
 
+    from .gitutil import current_branch, is_work_tree
+
     root = project_root()
-    repo = Path(args.repo or settings.repo_path or root / ".runtime" / "repos" / "sample-app").resolve()
+    if bool(args.project) != bool(args.repo):
+        raise ConfigError("--project and --repo must be given together (the default project is always the sample repo)")
+    repo = Path(settings.repo_path or root / ".runtime" / "repos" / "sample-app").resolve()
     if not (repo / ".git").exists():
         raise ConfigError(f"repository not found: {repo} (run scripts/make-sample-repo.sh)")
+    extra = None
+    if args.project:
+        extra_repo = Path(args.repo).expanduser().resolve()
+        if not is_work_tree(extra_repo):
+            raise ConfigError(f"not a git repository: {extra_repo}")
+        base_ref = args.base_ref or current_branch(extra_repo)
+        if not base_ref:
+            raise ConfigError(f"{extra_repo} has a detached HEAD; pass --base-ref")
+        extra = (args.project.strip(), extra_repo, base_ref)
     codex_bin = args.codex_bin or settings.codex_bin or str(root / ".runtime" / "bin" / "codex")
     if not (os.path.isfile(codex_bin) and os.access(codex_bin, os.X_OK)):
         raise ConfigError(f"codex binary not found or link broken: {codex_bin} (run scripts/paperclip.sh link-codex)")
@@ -71,7 +84,7 @@ def cmd_bootstrap(args: argparse.Namespace, settings: Settings) -> int:
     with PaperclipClient(settings.api_url) as board:
         new, log = bootstrap(
             board, root=root, repo_path=repo, codex_bin=codex_bin, worktree_root=worktrees,
-            existing=settings, key_checker=check_key, board_key_checker=check_board_key,
+            existing=settings, key_checker=check_key, board_key_checker=check_board_key, extra_project=extra,
         )
     env_file = Path(os.environ.get("PAGENT_ENV_FILE") or default_env_file())
     write_env_file(env_file, new.as_env())
@@ -99,6 +112,7 @@ def cmd_delegate(args: argparse.Namespace, settings: Settings) -> int:
             request_id=args.request_id,
             priority=args.priority,
             max_review_rounds=args.max_review_rounds,
+            project_name=args.project,
         )
     return _emit({"ok": True, **result})
 
@@ -107,7 +121,8 @@ def cmd_list(args: argparse.Namespace, settings: Settings) -> int:
     from .report import list_tasks
 
     with _client(settings) as client:
-        return _emit({"ok": True, "tasks": list_tasks(client, settings, status=args.status, limit=args.limit)})
+        tasks = list_tasks(client, settings, project_name=args.project, status=args.status, limit=args.limit)
+    return _emit({"ok": True, "tasks": tasks})
 
 
 def cmd_status(args: argparse.Namespace, settings: Settings) -> int:
@@ -135,16 +150,18 @@ def cmd_cancel(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def cmd_info(args: argparse.Namespace, settings: Settings) -> int:
-    settings.require("company_id", "project_id")
+    from .projects import list_projects
+
+    settings.require("company_id")
     with _client(settings) as client:
-        project = client.get(f"/projects/{settings.project_id}")
+        projects = list_projects(client, settings)
         agents = client.get(f"/companies/{settings.company_id}/agents")
     by_id = {a["id"]: a for a in agents}
     pick = lambda aid: {k: by_id.get(aid, {}).get(k) for k in ("name", "status", "adapterType")} if aid else None  # noqa: E731
     return _emit({
         "ok": True,
         "paperclip_ui": client.origin,
-        "project": {"id": project.get("id"), "name": project.get("name"), "repo_path": settings.repo_path},
+        "projects": projects,
         "executor": pick(settings.codex_agent_id),
         "verifier": pick(settings.verifier_agent_id),
         "rules": [
@@ -174,13 +191,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=f"pagent {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
 
-    b = sub.add_parser("bootstrap", help="provision Paperclip company/project/agents (board, localhost)")
-    b.add_argument("--repo", help="git repository used as the project workspace")
+    b = sub.add_parser("bootstrap", help="provision Paperclip company/projects/agents (board, localhost)")
+    b.add_argument("--project", help="also create or converge this project (requires --repo)")
+    b.add_argument("--repo", help="local git repository bound to --project")
+    b.add_argument("--base-ref", help="branch worktrees start from (default: the repository's current branch)")
     b.add_argument("--codex-bin", help="absolute path of the codex binary")
     b.set_defaults(func=cmd_bootstrap)
 
     d = sub.add_parser("delegate", help="create a verified coding task for Codex (idempotent)")
     d.add_argument("--title", required=True)
+    d.add_argument("--project", help="project name from `pagent info` (default: the default project)")
     d.add_argument("--description", help="task description; '-' reads stdin, '@file' reads a file")
     d.add_argument("--criterion", action="append", required=True, help="acceptance criterion (repeatable)")
     d.add_argument("--check", action="append", required=True, help="acceptance command, e.g. 'python3 -m unittest -q' (repeatable)")
@@ -195,7 +215,8 @@ def build_parser() -> argparse.ArgumentParser:
     i = sub.add_parser("info", help="project, repository path and agents (no secrets)")
     i.set_defaults(func=cmd_info)
 
-    ls = sub.add_parser("list", help="list tasks in the project")
+    ls = sub.add_parser("list", help="list tasks (all projects unless --project)")
+    ls.add_argument("--project", help="only this project")
     ls.add_argument("--status", help="comma separated statuses")
     ls.add_argument("--limit", type=int, default=20)
     ls.set_defaults(func=cmd_list)

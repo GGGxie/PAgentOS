@@ -30,6 +30,20 @@ def test_unknown_base_falls_back_to_merge_base(sample_repo):
     assert changes.base_source.startswith("merge-base")
 
 
+def test_fallback_uses_the_project_base_ref(tmp_path):
+    repo = tmp_path / "r"
+    repo.mkdir()
+    (repo / "a.txt").write_text("a\n")
+    git(repo, "init", "-q", "-b", "trunk")
+    git(repo, "add", "-A")
+    git(repo, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init")
+    git(repo, "checkout", "-q", "-b", "agent/PER-9")
+    (repo / "a.txt").write_text("changed\n")
+    changes = collect_changes(repo, None, base_ref="trunk")
+    assert changes.base_source == "merge-base HEAD trunk"
+    assert changes.changed_files == ["a.txt"]
+
+
 def test_diff_is_truncated(sample_repo):
     (sample_repo / "big.txt").write_text("x" * 5000 + "\n")
     changes = collect_changes(sample_repo, None, max_diff_bytes=1000)

@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from .config import Settings
+from .config import ConfigError, Settings
 from .paperclip import PaperclipClient, PaperclipError, items
 
 COMPANY_NAME = "Personal Agent OS"
@@ -71,18 +71,45 @@ def desired_agents(root: Path, codex_bin: str, worktree_root: Path) -> dict[str,
     }
 
 
-def project_policy(worktree_root: Path) -> dict[str, Any]:
+def project_policy(worktree_root: Path, base_ref: str = "main") -> dict[str, Any]:
     return {
         "enabled": True,
         "defaultMode": "isolated_workspace",
         "allowIssueOverride": False,
         "workspaceStrategy": {
             "type": "git_worktree",
-            "baseRef": "main",
+            "baseRef": base_ref,
             "branchTemplate": "agent/{{issue.identifier}}-{{slug}}",
             "worktreeParentDir": str(worktree_root),
         },
     }
+
+
+def ensure_project(board: PaperclipClient, company_id: str, goal_id: str, *, name: str, repo_path: Path,
+                   base_ref: str, worktree_root: Path, log: list[str], description: str | None = None) -> dict[str, Any]:
+    """Create the project or converge its worktree policy. One project is bound to one repository."""
+    policy = project_policy(worktree_root, base_ref)
+    workspace = {"name": name, "cwd": str(repo_path), "repoRef": base_ref, "isPrimary": True}
+    project = _find(items(board.get(f"/companies/{company_id}/projects")), "name", name)
+    if not project:
+        project = board.post(f"/companies/{company_id}/projects", {
+            "name": name,
+            "description": description or f"Repository {repo_path}",
+            "goalIds": [goal_id],
+            "status": "in_progress",
+            "workspace": workspace,
+            "executionWorkspacePolicy": policy,
+        })
+        log.append(f"created project {name} {project['id']} ({repo_path}, base {base_ref})")
+        return project
+    bound = [w.get("cwd") for w in items(board.get(f"/projects/{project['id']}/workspaces")) if w.get("cwd")]
+    if bound and str(repo_path) not in bound:
+        raise ConfigError(f"project {name} is already bound to {', '.join(bound)}; choose another project name")
+    board.patch(f"/projects/{project['id']}", {"executionWorkspacePolicy": policy})
+    if not bound:
+        board.post(f"/projects/{project['id']}/workspaces", workspace)
+        log.append(f"added workspace {repo_path} to project {name}")
+    return project
 
 
 def _find(rows: list[dict[str, Any]], field: str, value: str) -> dict[str, Any] | None:
@@ -102,8 +129,14 @@ def bootstrap(
     existing: Settings,
     key_checker: Any = None,
     board_key_checker: Any = None,
+    base_ref: str = "main",
+    extra_project: tuple[str, Path, str] | None = None,
 ) -> tuple[Settings, list[str]]:
-    """Return (settings, log). `key_checker(key) -> agent_id | None` validates a saved key."""
+    """Return (settings, log). `key_checker(key) -> agent_id | None` validates a saved key.
+
+    The default project (PROJECT_NAME, `repo_path`) is always converged; `extra_project`
+    (name, repo path, base ref) adds or converges one more repository-bound project.
+    """
     log: list[str] = []
     board.get("/health")
 
@@ -126,28 +159,13 @@ def bootstrap(
         goal = board.post(f"/companies/{cid}/goals", {"title": GOAL_TITLE, "level": "company", "status": "active"})
         log.append(f"created goal {goal['id']}")
 
-    policy = project_policy(worktree_root)
-    project = _find(items(board.get(f"/companies/{cid}/projects")), "name", PROJECT_NAME)
-    if not project:
-        project = board.post(
-            f"/companies/{cid}/projects",
-            {
-                "name": PROJECT_NAME,
-                "description": "MVP test repository (local git, no remote).",
-                "goalIds": [goal["id"]],
-                "status": "in_progress",
-                "workspace": {"name": PROJECT_NAME, "cwd": str(repo_path), "repoRef": "main", "isPrimary": True},
-                "executionWorkspacePolicy": policy,
-            },
-        )
-        log.append(f"created project {project['id']}")
-    else:
-        board.patch(f"/projects/{project['id']}", {"executionWorkspacePolicy": policy})
+    project = ensure_project(board, cid, goal["id"], name=PROJECT_NAME, repo_path=repo_path, base_ref=base_ref,
+                             worktree_root=worktree_root, log=log, description="MVP test repository (local git, no remote).")
     pid = project["id"]
-    workspaces = items(board.get(f"/projects/{pid}/workspaces"))
-    if not any(w.get("cwd") == str(repo_path) for w in workspaces):
-        board.post(f"/projects/{pid}/workspaces", {"name": PROJECT_NAME, "cwd": str(repo_path), "repoRef": "main", "isPrimary": True})
-        log.append(f"added workspace {repo_path}")
+    if extra_project:
+        extra_name, extra_repo, extra_ref = extra_project
+        ensure_project(board, cid, goal["id"], name=extra_name, repo_path=extra_repo, base_ref=extra_ref,
+                       worktree_root=worktree_root, log=log)
 
     agents = items(board.get(f"/companies/{cid}/agents"))
     ids: dict[str, str] = {}
