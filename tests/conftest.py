@@ -11,7 +11,8 @@ from pagent.paperclip import PaperclipClient
 
 from fakes import FakePaperclip
 
-FIXTURE = Path(__file__).resolve().parents[1] / "evals" / "fixtures" / "sample-app"
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "evals" / "fixtures" / "sample-app"
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
     "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
@@ -21,6 +22,14 @@ GIT_ENV = {
 def git(repo: Path, *args: str) -> str:
     env = {**os.environ, **GIT_ENV}
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=env).stdout
+
+
+def pinned_codex() -> str | None:
+    """The Codex CLI pagent is configured with (PAGENT_CODEX_BIN, from the environment or pagent.env), else the
+    host install's .runtime/bin/codex. Never `codex` from PATH: other programs use that name (the dev machine
+    has one in /usr/bin)."""
+    candidate = Settings.load().codex_bin or str(ROOT / ".runtime" / "bin" / "codex")
+    return candidate if os.path.isfile(candidate) and os.access(candidate, os.X_OK) else None
 
 
 @pytest.fixture

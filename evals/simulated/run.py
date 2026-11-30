@@ -115,9 +115,11 @@ def main(selected: list[str]) -> int:
     tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     RESULTS.mkdir(parents=True, exist_ok=True)
     summary = {}
-    with PaperclipClient(settings.api_url) as board, PaperclipClient(settings.api_url, settings.api_key) as client, \
+    settings.require("api_key", "board_api_key")
+    # Board calls use the board key: it works in local_trusted and authenticated mode alike.
+    with PaperclipClient(settings.api_url, settings.api_key) as client, \
             PaperclipClient(settings.api_url, settings.board_api_key) as board_key_client:
-        executor_id = ensure_executor(board, settings)
+        executor_id = ensure_executor(board_key_client, settings)
         for name in selected or SCENARIOS:
             result = run_scenario(name, client, board_key_client, settings, executor_id, tag)
             (RESULTS / f"{name}.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str))

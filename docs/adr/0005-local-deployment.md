@@ -38,3 +38,5 @@
 
 - 需要远程访问（切换 `authenticated` 模式 + Tailscale）。
 - 引入远程 Linux 执行环境时，改用官方 Docker 镜像或服务安装（`paperclipai onboard --install-service`）。
+
+2026-11-30：开发机（多人共用的 Linux，glibc 2.17，Node 24 无法运行）改用官方 Docker 镜像部署，见 [ADR-0007](0007-container-deployment.md)。本 ADR 仍适用于 Mac 上的开发环境。

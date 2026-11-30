@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import http.server
 import json
-import os
-import shutil
 import subprocess
 import threading
 from argparse import Namespace
@@ -18,6 +16,8 @@ from pagent import cli
 from pagent.bootstrap import CODEX_SECRET_NAME, CodexGateway, codex_gateway_config, desired_agents, ensure_codex_secret
 from pagent.config import ConfigError, Settings, check_gateway_url, read_key_file
 from pagent.paperclip import PaperclipClient
+
+from conftest import pinned_codex
 
 DUMMY_KEY = "pagent-dummy-gateway-key"
 GATEWAY = CodexGateway("https://gateway.example.test/v1", "gateway-model-1", DUMMY_KEY)
@@ -147,12 +147,10 @@ def test_gateway_flags_and_saved_settings(tmp_path):
 
 # -- the pinned Codex CLI accepts the generated arguments --------------------------------
 
-def codex_binary() -> str | None:
-    candidate = os.environ.get("PAGENT_CODEX_BIN") or str(Path(__file__).resolve().parents[1] / ".runtime" / "bin" / "codex")
-    return candidate if os.path.isfile(candidate) and os.access(candidate, os.X_OK) else shutil.which("codex")
+codex_binary = pinned_codex
 
 
-@pytest.mark.skipif(codex_binary() is None, reason="codex binary not available")
+@pytest.mark.skipif(codex_binary() is None, reason="pinned codex binary not available")
 def test_codex_sends_requests_to_the_gateway_with_the_key_from_the_environment(tmp_path):
     seen: list[tuple[str, str, str]] = []
 

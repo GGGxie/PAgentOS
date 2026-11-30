@@ -12,22 +12,27 @@ import json
 import os
 import shlex
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from . import __version__
 from .config import (
+    ISOLATION_MODES,
     ConfigError,
     Settings,
     check_api_url,
     check_gateway_url,
+    check_isolation,
     check_model_id,
     default_env_file,
+    parse_env_file,
     project_root,
     read_key_file,
     write_env_file,
 )
-from .paperclip import PaperclipClient, PaperclipError
+from .paperclip import PaperclipClient, PaperclipError, items
 
 UNAVAILABLE = "unavailable"
 
@@ -69,11 +74,11 @@ def _board_key(mode: str | None, settings: Settings, env_file: Path, checker: An
     if not settings.board_api_key:
         raise ConfigError(
             f"Paperclip at {settings.api_url} runs in {mode} mode: bootstrap needs a board API key of an instance admin "
-            f"in {where}. `paperclipai auth login --api-base {settings.api_url} --instance-admin` creates one and stores it "
-            "in ~/.paperclip/auth.json"
+            f"in {where}. Run `bin/pagent board-login` and approve it in the browser as the instance admin"
         )
     if not checker(settings.board_api_key):
-        raise ConfigError(f"the board API key ({where}) was rejected by {settings.api_url}")
+        raise ConfigError(f"the board API key ({where}) was rejected by {settings.api_url} (keys expire after 30 days; "
+                          "run `bin/pagent board-login` again)")
     return settings.board_api_key
 
 
@@ -91,6 +96,41 @@ def _codex_gateway(args: argparse.Namespace, settings: Settings) -> Any:
     return CodexGateway(check_gateway_url(base_url), check_model_id(model), api_key)
 
 
+COMPOSE_ENV = Path("deploy") / "docker" / ".env"
+
+
+def _within(path: Path, root: Path) -> bool:
+    return path == root or root in path.parents
+
+
+def _docker_data_dir(root: Path) -> Path | None:
+    """Docker deployment: the host directory deploy/docker mounts into the Paperclip container
+    (PAGENT_DATA_DIR of the .env that scripts/docker-setup.sh writes). None for a host install."""
+    compose_env = root / COMPOSE_ENV
+    value = parse_env_file(compose_env).get("PAGENT_DATA_DIR")
+    if not value:
+        return None
+    data_dir = Path(value).expanduser().resolve()
+    if _within(data_dir, root):
+        raise ConfigError(f"PAGENT_DATA_DIR {data_dir} in {compose_env} is inside the checkout, which the container mounts read-only")
+    # It is mounted read-write: it must not expose the home directory or the checkout.
+    for inner in (Path.home().resolve(), root):
+        if _within(inner, data_dir):
+            raise ConfigError(f"PAGENT_DATA_DIR {data_dir} in {compose_env} contains {inner}; use a dedicated directory")
+    return data_dir
+
+
+def _require_mounted(data_dir: Path, paths: dict[str, Path]) -> None:
+    """Docker deployment: agents see only the data directory (read-write) and the checkout (read-only)."""
+    outside = [f"{label} {path}" for label, path in paths.items() if not _within(path.resolve(), data_dir)]
+    if outside:
+        raise ConfigError(
+            f"{'; '.join(outside)}: not under {data_dir}, the only writable directory mounted into the Paperclip container. "
+            f"Clone repositories to {data_dir / 'repos'}/<name>; a value saved in .runtime/pagent.env from another setup "
+            "(PAGENT_REPO_PATH, PAGENT_WORKTREE_ROOT, PAGENT_CODEX_BIN) has to be removed first"
+        )
+
+
 def cmd_bootstrap(args: argparse.Namespace, settings: Settings) -> int:
     from .bootstrap import agent_readiness, bootstrap
     from .gitutil import current_branch, is_work_tree
@@ -98,26 +138,44 @@ def cmd_bootstrap(args: argparse.Namespace, settings: Settings) -> int:
     if args.url:
         settings.api_url = check_api_url(args.url)
     root = project_root()
+    isolation = check_isolation(args.isolation or settings.isolation or "sandbox")
+    container = isolation == "container"
+    # Host install: everything under .runtime. Docker deployment: under the mounted data directory.
+    docker_data = _docker_data_dir(root)
+    if container and not docker_data:
+        raise ConfigError(f"container isolation is only for the Docker deployment, and {root / COMPOSE_ENV} does not exist "
+                          "(run scripts/docker-setup.sh)")
+    data_dir = docker_data or root / ".runtime"
     if bool(args.project) != bool(args.repo):
         raise ConfigError("--project and --repo must be given together (the default project is always the sample repo)")
-    repo = Path(settings.repo_path or root / ".runtime" / "repos" / "sample-app").resolve()
+    repo = Path(settings.repo_path or data_dir / "repos" / "sample-app").resolve()
+    extra_repo = Path(args.repo).expanduser().resolve() if args.project else None
+    codex_bin = args.codex_bin or settings.codex_bin or str(data_dir / "bin" / "codex")
+    worktrees = Path(settings.worktree_root or data_dir / "worktrees").resolve()
+    if docker_data:
+        mounted = {"repository": repo, "worktree root": worktrees, "codex binary": Path(codex_bin)}
+        if extra_repo:
+            mounted[f"repository of project {args.project}"] = extra_repo
+        _require_mounted(docker_data, mounted)
     if not (repo / ".git").exists():
-        script_default = (root / ".runtime" / "repos" / "sample-app").resolve()
-        make = "scripts/make-sample-repo.sh" if repo == script_default else f"PAGENT_REPO_PATH={shlex.quote(str(repo))} scripts/make-sample-repo.sh"
+        if docker_data:
+            make = "scripts/docker-setup.sh"
+        elif repo == (data_dir / "repos" / "sample-app").resolve():
+            make = "scripts/make-sample-repo.sh"
+        else:
+            make = f"PAGENT_REPO_PATH={shlex.quote(str(repo))} scripts/make-sample-repo.sh"
         raise ConfigError(f"repository not found: {repo} (run {make})")
     extra = None
-    if args.project:
-        extra_repo = Path(args.repo).expanduser().resolve()
+    if extra_repo:
         if not is_work_tree(extra_repo):
             raise ConfigError(f"not a git repository: {extra_repo}")
         base_ref = args.base_ref or current_branch(extra_repo)
         if not base_ref:
             raise ConfigError(f"{extra_repo} has a detached HEAD; pass --base-ref")
         extra = (args.project.strip(), extra_repo, base_ref)
-    codex_bin = args.codex_bin or settings.codex_bin or str(root / ".runtime" / "bin" / "codex")
     if not (os.path.isfile(codex_bin) and os.access(codex_bin, os.X_OK)):
-        raise ConfigError(f"codex binary not found or link broken: {codex_bin} (run scripts/paperclip.sh link-codex)")
-    worktrees = Path(settings.worktree_root or root / ".runtime" / "worktrees").resolve()
+        fix = "scripts/docker-setup.sh" if docker_data else "scripts/paperclip.sh link-codex"
+        raise ConfigError(f"codex binary not found or link broken: {codex_bin} (run {fix})")
     gateway = _codex_gateway(args, settings)
     env_file = Path(os.environ.get("PAGENT_ENV_FILE") or default_env_file())
 
@@ -138,6 +196,11 @@ def cmd_bootstrap(args: argparse.Namespace, settings: Settings) -> int:
 
     with PaperclipClient(settings.api_url) as anonymous:
         mode = _health(anonymous).get("deploymentMode")
+    if container and mode != "authenticated":
+        # deploy/docker always runs authenticated; local_trusted means a host install
+        # (scripts/paperclip.sh), where Codex without its sandbox has the user's whole account.
+        raise ConfigError(f"container isolation is for the Paperclip of deploy/docker (authenticated mode), but {settings.api_url} "
+                          f"runs in {mode} mode; use --isolation sandbox for a host install")
     board_key = _board_key(mode, settings, env_file, check_board_key)
     worktrees.mkdir(parents=True, exist_ok=True)
 
@@ -146,7 +209,7 @@ def cmd_bootstrap(args: argparse.Namespace, settings: Settings) -> int:
             new, log = bootstrap(
                 board, root=root, repo_path=repo, codex_bin=codex_bin, worktree_root=worktrees,
                 existing=settings, key_checker=check_key, board_key_checker=check_board_key, extra_project=extra,
-                codex_gateway=gateway,
+                codex_gateway=gateway, isolation=isolation,
             )
         except PaperclipError as exc:
             if exc.status in (401, 403):
@@ -157,8 +220,85 @@ def cmd_bootstrap(args: argparse.Namespace, settings: Settings) -> int:
     public = {k: v for k, v in new.as_env().items() if not k.endswith("API_KEY")}
     return _emit({
         "ok": True, "env_file": str(env_file), "deployment_mode": mode or UNAVAILABLE,
+        "deployment": f"docker (data directory {docker_data})" if docker_data else "host",
         "settings": public, "changes": log, "agents": agents,
     })
+
+
+LOGIN_POLL_SEC = 2.0
+
+
+def _wait_for_approval(client: PaperclipClient, challenge: dict[str, Any], *, sleep: Any = time.sleep,
+                       now: Any = time.time) -> None:
+    """Poll a CLI auth challenge until a board user approves it (same loop as `paperclipai auth login`)."""
+    expires = datetime.fromisoformat(challenge["expiresAt"].replace("Z", "+00:00")).timestamp()
+    while now() < expires:
+        try:
+            status = client.get(challenge["pollPath"], token=challenge["token"]).get("status")
+        except PaperclipError as exc:
+            if exc.status != 429:  # rate limited: wait longer and poll again
+                raise
+            sleep(LOGIN_POLL_SEC * 5)
+            continue
+        if status == "approved":
+            return
+        if status in ("cancelled", "expired"):
+            raise ConfigError(f"the login request was {status}; run board-login again")
+        sleep(LOGIN_POLL_SEC)
+    raise ConfigError("the login request expired before it was approved (10 minutes); run board-login again")
+
+
+def cmd_board_login(args: argparse.Namespace, settings: Settings) -> int:
+    """Board API key of an instance admin for an authenticated Paperclip, saved in pagent.env.
+
+    Uses Paperclip's CLI login: pagent opens a challenge, the instance admin approves it in the
+    browser, and the pending key becomes valid. The Paperclip CLI does the same, but needs
+    Node 24, which does not run on the dev machine (glibc 2.17).
+    """
+    if args.url:
+        settings.api_url = check_api_url(args.url)
+    env_file = Path(os.environ.get("PAGENT_ENV_FILE") or default_env_file())
+    with PaperclipClient(settings.api_url) as anonymous:
+        health = _health(anonymous)
+        mode = health.get("deploymentMode")
+        if mode != "authenticated":
+            raise ConfigError(f"Paperclip at {settings.api_url} runs in {mode} mode, which needs no login")
+        if health.get("bootstrapStatus") == "bootstrap_pending":
+            raise ConfigError(f"Paperclip at {settings.api_url} has no instance admin yet: open it in a browser, sign up and "
+                              "claim the instance as first admin, then run board-login again")
+        if settings.board_api_key and _instance_admin(settings.api_url, settings.board_api_key):
+            return _emit({"ok": True, "changed": False, "env_file": str(env_file),
+                          "message": "the saved board API key is valid and belongs to an instance admin"})
+        challenge = anonymous.post("/cli-auth/challenges", {
+            "command": "pagent board-login", "clientName": "pagent", "requestedAccess": "instance_admin_required",
+        })
+        print(f"Open this URL in a browser signed in to Paperclip as the instance admin, and approve:\n"
+              f"  {challenge.get('approvalUrl') or anonymous.origin + challenge['approvalPath']}\n"
+              "If the browser reaches Paperclip at another address (a port forward), keep the path and change the address.\n"
+              "Waiting for approval ...", file=sys.stderr, flush=True)
+        _wait_for_approval(anonymous, challenge)
+    token = challenge["boardApiToken"]
+    me = _instance_admin(settings.api_url, token)
+    if not me:
+        raise ConfigError("the approved key does not belong to an instance admin")
+    settings.board_api_key = token
+    write_env_file(env_file, settings.as_env())
+    return _emit({"ok": True, "changed": True, "env_file": str(env_file), "user_id": me.get("userId"),
+                  "key_expires_at": me.get("expiresAt") or UNAVAILABLE})
+
+
+def _instance_admin(api_url: str, key: str) -> dict[str, Any] | None:
+    """`/cli-auth/me` of a board key with the key's expiry, or None unless it is an instance admin's board key."""
+    try:
+        with PaperclipClient(api_url, key) as c:
+            me = c.get("/cli-auth/me")
+            if not (me.get("isInstanceAdmin") and me.get("source") == "board_key"):
+                return None
+            keys = items(c.get("/board-api-keys"))
+    except PaperclipError:
+        return None
+    expiry = next((k.get("expiresAt") for k in keys if k.get("id") == me.get("keyId")), None)
+    return {**me, "expiresAt": expiry}
 
 
 def cmd_delegate(args: argparse.Namespace, settings: Settings) -> int:
@@ -268,7 +408,14 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--codex-model", help="model id served by that gateway; saved")
     b.add_argument("--codex-api-key-file", metavar="FILE",
                    help="file (mode 600) with the gateway key; stored as a Paperclip secret, needed once and to rotate")
+    b.add_argument("--isolation", choices=ISOLATION_MODES,
+                   help="sandbox (default): Codex keeps its sandbox and checks run in `codex sandbox`; container: only for "
+                        "deploy/docker when the sandbox cannot start in the container, which is then the only boundary; saved")
     b.set_defaults(func=cmd_bootstrap)
+
+    bl = sub.add_parser("board-login", help="get a board API key of an instance admin (authenticated Paperclip), approved in the browser")
+    bl.add_argument("--url", help="Paperclip address when it is not http://127.0.0.1:3100; saved in .runtime/pagent.env")
+    bl.set_defaults(func=cmd_board_login)
 
     d = sub.add_parser("delegate", help="create a verified coding task for Codex (idempotent)")
     d.add_argument("--title", required=True)

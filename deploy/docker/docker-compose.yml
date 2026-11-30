@@ -1,0 +1,74 @@
+# PAgentOS 的 Paperclip：Linux 开发机上的 Docker Compose 部署（官方镜像，内置 PostgreSQL，authenticated + private）。
+# 取舍见 docs/adr/0007-container-deployment.md，完整步骤见 docs/deployment.md"开发机（Docker Compose）"。
+#
+# 先在仓库根目录运行 scripts/docker-setup.sh（不需要 sudo）。它生成本目录的 .env（路径、端口，不含密钥）
+# 和 paperclip.env（Paperclip 的签名密钥，权限 600），并准备数据目录。然后在本目录下执行：
+#   sudo docker-compose up -d       启动；修改本文件或 .env 后也用它重建容器
+#   sudo docker-compose logs -f     查看日志
+#   sudo docker-compose stop        停止（数据保留）
+#   sudo docker-compose down        删除容器（数据卷保留；不要加 -v，-v 会删除数据库）
+#
+# 隔离：容器里只能看到 Paperclip 数据卷、只读的 PAgentOS 代码和 uv 的 Python、可写的数据目录（仓库、worktree、
+# codex），看不到宿主机主目录。Codex 和验收命令在容器里再进入 Codex 自己的沙箱（bubblewrap：只写工作区，验收
+# 命令禁网），前提见下面的 security_opt。宿主机路径按相同路径挂载，bootstrap 在宿主机上写进代理配置的路径在
+# 容器里同样有效。
+#
+# 本机的 docker-compose 是 1.18，只认 2.x/3.x 文件格式。
+version: "2.3"
+services:
+  paperclip:
+    # 与 deploy/paperclip/package.json 中的 Paperclip 版本一致，升级时两处一起改
+    image: ghcr.io/paperclipai/paperclip:2026.1117.0
+    container_name: ${PAGENTOS_CONTAINER}
+    restart: unless-stopped
+    # 挂在已有的 docker0 网桥上，不新建 Docker 网络、不占用新网段
+    network_mode: bridge
+    # 与官方 compose 一致：限制进程数，停止时给 agent 收尾留时间
+    pids_limit: 2048
+    stop_grace_period: 90s
+    # Codex 的沙箱（bubblewrap）要在容器里创建 user namespace，Docker 默认的 seccomp 配置禁止这一点。
+    # scripts/docker-setup.sh 最后打印的沙箱检查失败时，二选一（取舍见 ADR-0007）：
+    #   A. 取消下面两行的注释，再 sudo docker-compose up -d 重建容器并重新检查。容器里的进程不再受 seccomp
+    #      过滤，系统调用范围与这台机器上普通用户的进程相同；Codex 和验收命令保留各自的沙箱
+    #   B. 不改这里，bootstrap 时加 --isolation container：Codex 和验收命令在容器里不使用沙箱，容器是唯一的边界
+    # security_opt:
+    #   - seccomp=unconfined
+    # 只监听宿主机回环地址；容器内外端口相同，Paperclip 发给代理的 API 地址在容器里可用
+    ports:
+      - "127.0.0.1:${PAGENTOS_PORT}:${PAGENTOS_PORT}"
+    env_file:
+      - ./paperclip.env
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "${PAGENTOS_PORT}"
+      # 入口脚本把容器内的 node 用户改成宿主机用户：worktree 等文件属于宿主机用户，git 也不会报 dubious ownership
+      USER_UID: "${PAGENTOS_UID}"
+      USER_GID: "${PAGENTOS_GID}"
+      PAPERCLIP_HOME: "/paperclip"
+      # 多人共用的机器：必须登录（local_trusted 下任何本机用户都等同管理员）
+      PAPERCLIP_DEPLOYMENT_MODE: "authenticated"
+      PAPERCLIP_DEPLOYMENT_EXPOSURE: "private"
+      PAPERCLIP_PUBLIC_URL: "http://localhost:${PAGENTOS_PORT}"
+      # 宿主机上的 pagent 用 http://127.0.0.1:<端口> 访问
+      PAPERCLIP_ALLOWED_HOSTNAMES: "127.0.0.1"
+      # 浏览器经端口转发用其他本地端口访问时，把这些地址写进 .env 的 PAGENTOS_TRUSTED_ORIGINS（逗号分隔），
+      # 否则注册、登录会报 Invalid origin
+      BETTER_AUTH_TRUSTED_ORIGINS: "${PAGENTOS_TRUSTED_ORIGINS}"
+      PAPERCLIP_TELEMETRY_DISABLED: "1"
+      DO_NOT_TRACK: "1"
+    volumes:
+      # 数据库、secret 主密钥、上传文件、运行日志
+      - paperclip-data:/paperclip
+      # 验收器（bin/pagent-verify）和模拟执行者使用的代码与 .venv
+      - "${PAGENTOS_HOME}:${PAGENTOS_HOME}:ro"
+      # .venv/bin/python 指向 uv 管理的 Python
+      - "${PAGENTOS_PYTHON}:${PAGENTOS_PYTHON}:ro"
+      # 仓库（repos/）、worktree（worktrees/）、固定版本的 codex（bin/codex）
+      - "${PAGENT_DATA_DIR}:${PAGENT_DATA_DIR}"
+    tmpfs:
+      # 用空的只读 tmpfs 遮住含 key 的文件：.runtime/pagent.env（Hermes key、board key）和本目录的 paperclip.env
+      - "${PAGENTOS_HOME}/.runtime:ro,size=64k"
+      - "${PAGENTOS_HOME}/deploy/docker:ro,size=64k"
+volumes:
+  paperclip-data:
+    name: ${PAGENTOS_CONTAINER}-data

@@ -9,8 +9,9 @@
 | 能力 | 状态 | 证据 |
 |---|---|---|
 | Paperclip 本地部署（固定版本、项目内数据） | 完成 | `scripts/paperclip.sh status` |
-| pagent：委派、验收、报告、取消、bootstrap、多项目 | 完成 | `uv run pytest -q`（56 项通过） |
+| pagent：委派、验收、报告、取消、bootstrap、多项目 | 完成 | `uv run pytest -q`（88 项通过） |
 | 真实 Paperclip 流水线（模拟执行者） | 完成 | `PAGENT_IT=1 uv run pytest -q -m integration`（6 项通过）；[evals/simulated/README.md](../evals/simulated/README.md) |
+| 开发机部署（Docker Compose，authenticated） | 代码完成，等用户在开发机上执行 sudo 步骤 | [#34](https://github.com/GGGxie/PAgentOS/issues/34)、[ADR-0007](adr/0007-container-deployment.md) |
 | Codex 真实执行 | 阻塞：Codex 已可改走公司网关，需要用户提供网关 key 文件（[#33](https://github.com/GGGxie/PAgentOS/issues/33)） | [#17](https://github.com/GGGxie/PAgentOS/issues/17) |
 | Hermes 真实调用 | 阻塞：需要用户确认 profile 与模型资源归属（[#14](https://github.com/GGGxie/PAgentOS/issues/14)、[#15](https://github.com/GGGxie/PAgentOS/issues/15)） | [#16](https://github.com/GGGxie/PAgentOS/issues/16) |
 

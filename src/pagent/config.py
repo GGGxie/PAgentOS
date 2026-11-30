@@ -6,7 +6,10 @@ Values come from the process environment, falling back to a KEY=VALUE env file
 
 pagent, Paperclip and the agents run on the same machine: bootstrap writes
 paths of this machine into the agent configuration, and the verifier runs
-checks in the task's worktree on this machine.
+checks in the task's worktree on this machine. In the Docker deployment
+(deploy/docker, ADR-0007) Paperclip and the agents run in a container that
+mounts the checkout and the data directory at the same paths, so these paths
+are valid on both sides.
 """
 
 from __future__ import annotations
@@ -43,6 +46,18 @@ def check_api_url(url: str) -> str:
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 MODEL_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}")
+# sandbox: Codex uses its own sandbox and checks run in `codex sandbox` (host install, and the
+# Docker deployment when its container can start the sandbox).
+# container: only for the Docker deployment of deploy/docker when the sandbox cannot start in the
+# container; the container is the only boundary, Codex runs without its sandbox and checks run
+# directly (ADR-0007).
+ISOLATION_MODES = ("sandbox", "container")
+
+
+def check_isolation(value: str) -> str:
+    if value not in ISOLATION_MODES:
+        raise ConfigError(f"invalid isolation {value!r}: expected one of {', '.join(ISOLATION_MODES)}")
+    return value
 
 
 def check_gateway_url(url: str) -> str:
@@ -128,6 +143,8 @@ class Settings:
     # of a ChatGPT login. Its key is a Paperclip secret, never stored here.
     codex_base_url: str | None = None
     codex_model: str | None = None
+    # See ISOLATION_MODES; unset means "sandbox".
+    isolation: str | None = None
 
     _KEYS = {
         "PAPERCLIP_API_URL": "api_url",
@@ -144,6 +161,7 @@ class Settings:
         "PAGENT_CODEX_BIN": "codex_bin",
         "PAGENT_CODEX_BASE_URL": "codex_base_url",
         "PAGENT_CODEX_MODEL": "codex_model",
+        "PAGENT_ISOLATION": "isolation",
     }
 
     @classmethod

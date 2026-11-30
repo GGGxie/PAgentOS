@@ -124,7 +124,7 @@ pagent 没有数据库。重复请求依靠 Paperclip 的 `idempotencyKey`。
 
 ## 6. 部署拓扑（Phase 1）
 
-单台机器（已在 macOS 验证；开发机 Linux 部署见 [#34](https://github.com/GGGxie/PAgentOS/issues/34)），全部状态在项目 `.runtime/` 下：
+单台机器。开发机用 Docker Compose 部署：Paperclip 在官方镜像里，数据在 Docker 数据卷；仓库、worktree 和 Codex 在宿主机的数据目录，按相同路径挂进容器（[ADR-0007](adr/0007-container-deployment.md)、[#34](https://github.com/GGGxie/PAgentOS/issues/34)）。Mac（开发本项目）用宿主机安装，全部状态在项目 `.runtime/` 下：
 
 | 路径 | 内容 |
 |---|---|

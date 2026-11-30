@@ -16,6 +16,7 @@ Source spec: [docs/product-spec.md](../docs/product-spec.md)
 - ADR-0004：Codex 使用 legacy runner、CLI 引擎、workspace-write 沙箱、独立 CODEX_HOME。
 - ADR-0005：项目内 Node 24 + 固定版本 npm 包，本地 `local_trusted`。
 - ADR-0006：Phase 1 通过轮询获知任务结果。
+- ADR-0007：开发机用官方 Docker 镜像运行 Paperclip（authenticated，同路径挂载），pagent 在宿主机上。
 
 ## Dependency Graph
 
@@ -43,6 +44,7 @@ T2 pagent 骨架 + 客户端 ─────┤               ├─ T6 report/s
 | T6 | report / status / list / cancel / info | [#11](https://github.com/GGGxie/PAgentOS/issues/11) |
 | 检查点 A/B | 单元测试与流水线模拟验证 | [#12](https://github.com/GGGxie/PAgentOS/issues/12) |
 | 阻塞项 | Codex 模型来源（公司网关 key）、Hermes profile（需要用户）；模型资源归属已确认为公司资源 | [#33](https://github.com/GGGxie/PAgentOS/issues/33)（取代 [#13](https://github.com/GGGxie/PAgentOS/issues/13)）、[#14](https://github.com/GGGxie/PAgentOS/issues/14)、[#15](https://github.com/GGGxie/PAgentOS/issues/15) |
+| — | 开发机部署（Docker Compose） | [#34](https://github.com/GGGxie/PAgentOS/issues/34) |
 | T7 | Hermes Skill 与 profile | [#16](https://github.com/GGGxie/PAgentOS/issues/16) |
 | T8 | 真实端到端验证（检查点 C） | [#17](https://github.com/GGGxie/PAgentOS/issues/17) |
 | T9 | 结果归档与文档收尾 | [#18](https://github.com/GGGxie/PAgentOS/issues/18) |

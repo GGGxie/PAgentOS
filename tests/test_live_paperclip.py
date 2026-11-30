@@ -2,8 +2,9 @@
 
     PAGENT_IT=1 uv run pytest -q -m integration
 
-Requires a running Paperclip (`scripts/paperclip.sh start`) and `bin/pagent
-bootstrap`. A scripted `process` agent stands in for Codex, so a pass proves the
+Requires a running Paperclip (`scripts/paperclip.sh start`, or the container of
+deploy/docker) and `bin/pagent bootstrap`. Board calls use the saved board key.
+A scripted `process` agent stands in for Codex, so a pass proves the
 Paperclip + pagent side of the pipeline, not the Codex integration
 (see evals/simulated/README.md). Each run creates new issues in the instance.
 """
@@ -43,15 +44,14 @@ def _load_simulation():
 @pytest.fixture(scope="module")
 def ctx():
     settings = Settings.load()
-    settings.require("api_key", "board_api_key", "company_id", "project_id", "verifier_agent_id", "worktree_root")
+    settings.require("api_key", "board_api_key", "company_id", "project_id", "verifier_agent_id", "worktree_root", "repo_path")
     sim = _load_simulation()
     tag = "it-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
-    with PaperclipClient(settings.api_url) as board, \
-            PaperclipClient(settings.api_url, settings.api_key) as client, \
+    # Board calls use the board key, which works in local_trusted and authenticated mode alike.
+    with PaperclipClient(settings.api_url, settings.api_key) as client, \
             PaperclipClient(settings.api_url, settings.board_api_key) as board_key:
-        executor_id = sim.ensure_executor(board, settings)
-        yield SimpleNamespace(settings=settings, sim=sim, tag=tag, board=board, client=client,
-                              board_key=board_key, executor_id=executor_id)
+        executor_id = sim.ensure_executor(board_key, settings)
+        yield SimpleNamespace(settings=settings, sim=sim, tag=tag, client=client, board_key=board_key, executor_id=executor_id)
 
 
 @pytest.fixture(scope="module")
@@ -71,7 +71,10 @@ def test_fixed_code_is_accepted_with_trusted_evidence(live):
     assert verification["changed_files"] == ["inventory/pagination.py"]
     assert verification["workspace"].startswith(settings.worktree_root)
     assert verification["branch"].startswith("agent/")
-    assert all(c["exit_code"] == 0 and c["sandboxed"] for c in verification["checks"])
+    # Container isolation runs checks inside the Paperclip container without codex sandbox (ADR-0007).
+    container = settings.isolation == "container"
+    assert verification["check_isolation"] == ("container" if container else "sandbox")
+    assert all(c["exit_code"] == 0 and c["sandboxed"] is not container for c in verification["checks"])
     assert report["review"]["last_decision"] == "approved"
 
 
@@ -111,9 +114,10 @@ def test_cancel_stops_the_running_task(live):
 SECOND_PROJECT = "it-second-app"
 
 
-def _second_repo() -> Path:
-    """A second local repository whose base branch is `trunk`, built once from the fixture."""
-    repo = ROOT / ".runtime" / "repos" / SECOND_PROJECT
+def _second_repo(settings: Settings) -> Path:
+    """A second local repository whose base branch is `trunk`, built once from the fixture next to the
+    default repository (in the Docker deployment that directory is mounted into the container)."""
+    repo = Path(settings.repo_path).parent / SECOND_PROJECT
     if not (repo / ".git").exists():
         shutil.copytree(FIXTURE, repo, ignore=shutil.ignore_patterns("__pycache__"))
         (repo / "gitignore").rename(repo / ".gitignore")
@@ -124,9 +128,9 @@ def _second_repo() -> Path:
 
 
 def test_second_repository_project_on_non_main_branch(ctx):
-    repo = _second_repo()
+    repo = _second_repo(ctx.settings)
     trunk_before = git(repo, "rev-parse", "trunk").strip()
-    project = ensure_project(ctx.board, ctx.settings.company_id, ctx.settings.goal_id, name=SECOND_PROJECT,
+    project = ensure_project(ctx.board_key, ctx.settings.company_id, ctx.settings.goal_id, name=SECOND_PROJECT,
                              repo_path=repo, base_ref="trunk", worktree_root=Path(ctx.settings.worktree_root), log=[])
 
     created = ctx.sim.scenario_delegate(ctx.client, ctx.settings, ctx.executor_id, ctx.tag, "second-project", "fix", 2,

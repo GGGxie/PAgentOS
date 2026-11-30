@@ -5,6 +5,8 @@ from localhost is the board user; in `authenticated` mode the caller passes a
 board API key. Bootstrap must run on the Paperclip host because the agent
 configuration it writes (codex binary, verifier command, repository and
 worktree locations) consists of paths on the machine that executes the agents.
+In the Docker deployment it runs on the Docker host: deploy/docker mounts the
+checkout and the data directory into the container at the same paths.
 Re-running converges existing objects to the desired configuration and keeps
 their IDs.
 """
@@ -93,15 +95,20 @@ def ensure_codex_secret(board: PaperclipClient, company_id: str, api_key: str | 
 
 
 def desired_agents(root: Path, codex_bin: str, worktree_root: Path,
-                   codex_overrides: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+                   codex_overrides: dict[str, Any] | None = None, *, isolation: str = "sandbox") -> dict[str, dict[str, Any]]:
+    """Agent specs. Container isolation is for a Docker deployment whose container cannot start the
+    Codex sandbox: Codex runs without it and the Paperclip container is the boundary (ADR-0007)."""
+    container = isolation == "container"
     codex_config: dict[str, Any] = {
         "engine": "cli",
         "command": codex_bin,
-        "dangerouslyBypassApprovalsAndSandbox": False,
+        "dangerouslyBypassApprovalsAndSandbox": container,
         "timeoutSec": 1800,
         "graceSec": 20,
         **(codex_overrides or {}),
     }
+    codex_title = ("Coding agent (OpenAI Codex CLI, git worktree, isolated by the Paperclip container)" if container
+                   else "Coding agent (OpenAI Codex CLI, sandboxed git worktree)")
     return {
         HERMES_AGENT: {
             "role": "general",
@@ -113,7 +120,7 @@ def desired_agents(root: Path, codex_bin: str, worktree_root: Path,
         },
         CODEX_AGENT: {
             "role": "engineer",
-            "title": "Coding agent (OpenAI Codex CLI, sandboxed git worktree)",
+            "title": codex_title,
             "capabilities": "Implements code changes and runs tests inside an isolated git worktree.",
             "adapterType": "codex_local",
             "runner": "legacy",
@@ -133,6 +140,7 @@ def desired_agents(root: Path, codex_bin: str, worktree_root: Path,
                     "PAGENTOS_HOME": str(root),
                     "PAGENT_CODEX_BIN": codex_bin,
                     "PAGENT_WORKTREE_ROOT": str(worktree_root),
+                    "PAGENT_ISOLATION": isolation,
                 },
                 "timeoutSec": 1800,
                 "graceSec": 15,
@@ -233,13 +241,16 @@ def bootstrap(
     base_ref: str = "main",
     extra_project: tuple[str, Path, str] | None = None,
     codex_gateway: CodexGateway | None = None,
+    isolation: str = "sandbox",
 ) -> tuple[Settings, list[str]]:
     """Return (settings, log). `key_checker(key) -> agent_id | None` validates a saved key.
 
     The default project (PROJECT_NAME, `repo_path`) is always converged; `extra_project`
     (name, repo path, base ref) adds or converges one more repository-bound project.
     With `codex_gateway`, the Codex Engineer calls that gateway with a key kept in a
-    Paperclip secret; without it, Codex uses its own login (ChatGPT).
+    Paperclip secret; without it, Codex uses its own login (ChatGPT). `isolation` is one
+    of config.ISOLATION_MODES; with "container" the caller has checked that every path
+    lies in the directory mounted into the container.
     """
     log: list[str] = []
     board.get("/health")
@@ -287,7 +298,7 @@ def bootstrap(
 
     agents = items(board.get(f"/companies/{cid}/agents"))
     ids: dict[str, str] = {}
-    for name, spec in desired_agents(root, codex_bin, worktree_root, codex_overrides).items():
+    for name, spec in desired_agents(root, codex_bin, worktree_root, codex_overrides, isolation=isolation).items():
         row = _find(agents, "name", name)
         if not row:
             row = board.post(f"/companies/{cid}/agents", {"name": name, **spec})
@@ -335,5 +346,6 @@ def bootstrap(
         codex_bin=codex_bin,
         codex_base_url=codex_gateway.base_url if codex_gateway else None,
         codex_model=codex_gateway.model if codex_gateway else None,
+        isolation=isolation,
     )
     return settings, log

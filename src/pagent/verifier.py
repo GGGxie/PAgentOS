@@ -6,7 +6,8 @@ deterministic rules only:
 
   approve  <=> acceptance spec intact AND workspace found AND no protected path
                changed AND (changes present OR not required) AND every check
-               exits 0 inside the sandbox.
+               exits 0 inside the sandbox (with container isolation: inside the
+               Paperclip container, PAGENT_ISOLATION=container).
 
 Evidence is written to the `verification` document before the decision,
 because requesting changes reassigns the issue and Paperclip then cancels this
@@ -86,9 +87,10 @@ def find_workspace(client: PaperclipClient, issue_id: str, allowed_root: str | N
 
 
 def evaluate(spec: AcceptanceSpec | None, problem: str | None, workspace: str | None, ws_problem: str | None,
-             *, codex_bin: str | None, allow_unsandboxed: bool = False) -> dict[str, Any]:
+             *, codex_bin: str | None, sandbox: bool = True) -> dict[str, Any]:
     reasons: list[str] = []
-    evidence: dict[str, Any] = {"checks": [], "changed_files": [], "protected_violations": []}
+    evidence: dict[str, Any] = {"checks": [], "changed_files": [], "protected_violations": [],
+                                "check_isolation": "sandbox" if sandbox else "container"}
     if problem:
         reasons.append(problem)
     if ws_problem:
@@ -122,7 +124,7 @@ def evaluate(spec: AcceptanceSpec | None, problem: str | None, workspace: str | 
 
     results = []
     for check in spec.checks:
-        res = run_check(check.name, check.argv, workspace, check.timeout_sec, codex_bin=codex_bin, allow_unsandboxed=allow_unsandboxed)
+        res = run_check(check.name, check.argv, workspace, check.timeout_sec, codex_bin=codex_bin, sandbox=sandbox)
         results.append(res.to_dict())
         if not res.passed:
             if res.error:
@@ -141,6 +143,8 @@ def render_verification(result: dict[str, Any], meta: dict[str, Any]) -> str:
     if result.get("head_sha"):
         lines += [f"- 工作区：`{result.get('workspace')}`", f"- 分支：`{result.get('branch')}`",
                   f"- HEAD：`{result.get('head_sha')}`，基线：`{result.get('base_sha')}`（{result.get('base_source')}）"]
+    if result.get("check_isolation") == "container":
+        lines.append("- 验收命令隔离：Paperclip 容器（isolation=container，未使用 codex sandbox，见 ADR-0007）")
     if result["reasons"]:
         lines += ["", "## 不通过原因", ""] + [f"- {r}" for r in result["reasons"]]
     if result["checks"]:
@@ -187,7 +191,7 @@ def upsert_document(client: PaperclipClient, issue_id: str, key: str, title: str
 
 
 def verify_once(client: PaperclipClient, *, run_id: str, agent_id: str, codex_bin: str | None,
-                worktree_root: str | None, allow_unsandboxed: bool = False) -> dict[str, Any]:
+                worktree_root: str | None, sandbox: bool = True) -> dict[str, Any]:
     run = client.get(f"/heartbeat-runs/{run_id}")
     issue_id = _issue_id_from_run(run)
     if not issue_id:
@@ -201,7 +205,7 @@ def verify_once(client: PaperclipClient, *, run_id: str, agent_id: str, codex_bi
     spec, problem = load_acceptance(client, issue)
     workspace, ws_problem = find_workspace(client, issue_id, worktree_root)
     started = time.monotonic()
-    result = evaluate(spec, problem, workspace, ws_problem, codex_bin=codex_bin, allow_unsandboxed=allow_unsandboxed)
+    result = evaluate(spec, problem, workspace, ws_problem, codex_bin=codex_bin, sandbox=sandbox)
     meta = {"pagent_verification": 1, "run_id": run_id, "issue_id": issue_id, "verifier_agent_id": agent_id,
             "verified_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "duration_sec": round(time.monotonic() - started, 2)}
@@ -230,7 +234,9 @@ def main() -> int:
                 client, run_id=run_id, agent_id=agent_id,
                 codex_bin=os.environ.get("PAGENT_CODEX_BIN"),
                 worktree_root=os.environ.get("PAGENT_WORKTREE_ROOT"),
-                allow_unsandboxed=os.environ.get("PAGENT_ALLOW_UNSANDBOXED_CHECKS") == "1",
+                # Set by bootstrap in the verifier's adapter env. Only the exact value
+                # "container" skips the sandbox; anything else fails closed without it.
+                sandbox=os.environ.get("PAGENT_ISOLATION") != "container",
             )
         except PaperclipError as exc:
             log(f"Paperclip API error: {exc}")

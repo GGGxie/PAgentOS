@@ -21,7 +21,7 @@ ACTIVE_RUN_STATUSES = {"queued", "scheduled_retry", "running"}
 FAILED_RUN_STATUSES = {"failed", "timed_out", "interrupted"}
 MAX_RUN_DETAILS = 5
 VERIFICATION_FIELDS = ("verdict", "verified_at", "run_id", "head_sha", "base_sha", "base_source", "branch",
-                       "workspace", "diff_stat", "diff_truncated")
+                       "workspace", "diff_stat", "diff_truncated", "check_isolation")
 CHECK_FIELDS = ("argv", "exit_code", "passed", "timed_out", "duration_sec", "sandboxed", "error", "stdout_tail", "stderr_tail")
 
 

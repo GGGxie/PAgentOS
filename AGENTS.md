@@ -12,6 +12,7 @@
 - `tests/`：单元测试；`tests/fakes.py` 是 Paperclip API 的最小内存替身
 - `evals/simulated/`：真实 Paperclip 上的流水线验证（模拟执行者）
 - `evals/fixtures/sample-app/`：MVP 测试仓库源码（包含故意保留的 Bug，不要修复）
+- `deploy/docker/`：开发机的 Docker Compose 部署（`scripts/docker-setup.sh` 生成 `.env` 和 `paperclip.env`，不要提交）；`deploy/paperclip/`：宿主机安装的固定版本 Paperclip
 - `integrations/hermes/`：Hermes Skill 与 profile 脚本
 - `docs/`：规格、架构、安全、部署、ADR
 - `tasks/plan.md`：实施计划、依赖、风险与 Issue 索引（不记录任务状态）

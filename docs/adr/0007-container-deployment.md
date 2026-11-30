@@ -1,0 +1,67 @@
+# ADR-0007：开发机上的 Docker Compose 部署
+
+- 状态：Accepted（容器启动、容器内的 Codex 沙箱和端到端任务待在开发机上实测，[#34](https://github.com/GGGxie/PAgentOS/issues/34)）
+- 日期：2026-11-30
+
+## 决策背景
+
+日常使用部署在开发机：多人共用的公司 Linux 机器（[#34](https://github.com/GGGxie/PAgentOS/issues/34)）。2026-11-30 实测：
+
+- CentOS 7，glibc 2.17。Paperclip 需要 Node ≥ 24.11，Node 24 官方二进制需要 glibc 2.28，不能装在宿主机上。系统 Python 3.6；`/usr/bin/git` 是 1.8，`/usr/local/bin/git` 是 2.45。
+- 内核 4.14，允许非特权 user namespace。Codex 0.160.0 在 Linux 上用 bubblewrap 做沙箱（npm 包里附带 `codex-resources/bwrap`），不依赖 Landlock。在宿主机上实测 `codex sandbox`（workspace-write、禁网）：工作区可写，主目录只读，网络不通，退出码原样返回。
+- Docker 20.10 和 docker-compose 1.18，需要 sudo。用户已在用官方镜像运行另一个 Paperclip。
+- 多人共用：`local_trusted` 下本机任何用户访问回环端口都等同管理员，必须用 `authenticated`。
+
+## 可选方案
+
+1. 宿主机直接安装（ADR-0005 的方式）：缺 glibc 2.28，要自己编译 Node 或升级系统，不可行。
+2. 官方镜像，同路径挂载：Paperclip 和它启动的代理在容器里；pagent、bootstrap、Hermes 在宿主机上。
+3. 自建镜像，把 pagent、Python、固定版本的 Codex 打进去：多一个要维护和随 Paperclip 升级的镜像，没有额外收益。
+4. 复用用户已有的 Paperclip 容器：那是另一个项目的数据和配置，也挂载不了 PAgentOS 需要的目录。
+
+## 最终选择
+
+方案 2：
+
+- `deploy/docker/docker-compose.yml`：官方镜像 `ghcr.io/paperclipai/paperclip:2026.1117.0`（与 `deploy/paperclip/package.json` 同版本）；`authenticated` + `private`；端口只发布在 `127.0.0.1:3100`；`USER_UID`/`USER_GID` 设为宿主机用户；挂在已有的 docker0 网桥上，不新建网络。
+- 同路径挂载，bootstrap 在宿主机上写进代理配置的路径在容器里同样有效，pagent 的其余代码不变：
+  - PAgentOS 代码只读挂载。`.runtime` 和 `deploy/docker` 用空的只读 tmpfs 遮住，代理读不到 `pagent.env` 和 `paperclip.env`。
+  - uv 的 Python 目录只读挂载，容器里的验收器和模拟执行者直接用宿主机的 `.venv`。
+  - 数据目录（默认 `~/pagentos-data`）可写挂载：仓库、worktree、Codex。
+- `scripts/docker-setup.sh`（不需要 sudo）：`uv sync`；按 lockfile 下载 Codex 0.160.0 并校验 sha512，连同 bubblewrap 放进数据目录；创建测试仓库；生成 Compose 变量（`.env`）和 Paperclip 签名密钥（`paperclip.env`）。
+- `pagent board-login`：实现 Paperclip CLI 的登录协议（创建 challenge，实例管理员在浏览器里批准，预先生成的 board key 生效），key 存入 `.runtime/pagent.env`。Paperclip CLI 需要 Node 24，在宿主机上运行不了。
+- bootstrap 发现 `deploy/docker/.env` 时，要求仓库、worktree 和 Codex 都在数据目录里（容器只挂载了这个可写目录）。
+- 沙箱设置沿用 ADR-0004：Codex 和验收命令在容器里进入 Codex 的沙箱。
+
+### 容器里的 Codex 沙箱
+
+bubblewrap 要创建 user namespace。Docker 默认的 seccomp 配置会拒绝没有 `CAP_SYS_ADMIN` 的进程创建 namespace，所以容器里的沙箱多半启动不了。部署后先用 `docker-setup.sh` 打印的命令检查；不可用时二选一：
+
+| | A：compose 中启用 `security_opt: seccomp=unconfined` | B：`bin/pagent bootstrap --isolation container` |
+|---|---|---|
+| Codex 写权限 | 只能写 worktree 和临时目录 | 容器里这个用户的所有文件：Paperclip 数据库、secret 主密钥、数据目录中所有仓库的 `.git`（可以改主分支） |
+| 验收命令 | 在沙箱中运行，禁网 | 直接运行，可以联网；证据记录 `sandboxed: false`、`check_isolation: container` |
+| 容器的系统调用过滤 | 关闭。系统调用范围与这台机器上普通用户的进程相同（宿主机本来就允许非特权 user namespace） | 保留 Docker 默认配置 |
+| 宿主机主目录 | 不可见 | 不可见 |
+
+推荐 A：它保留 [security.md](../security.md) 中 Phase 1 的全部沙箱控制，代价是容器进程的内核攻击面回到普通用户进程的水平。B 不用改容器配置，但 Codex 不再受"不能写主仓库"的约束，验收命令也不再禁网。
+
+## 选择原因
+
+- 不自建镜像，不修改 Paperclip。新增内容是一个 compose 文件、两个脚本和一个 pagent 命令。
+- 容器只能看到明确挂载的目录，宿主机主目录（`~/.ssh`、`~/.codex` 里的明文 token、其他项目）对代理不可见。直接在宿主机上运行代理时，bubblewrap 的 workspace-write 只限制写入，代理能读整个主目录。
+- 同路径挂载让 bootstrap、验收器和集成测试的路径规则在两种部署下一致。
+
+## 已知限制
+
+- 代理与 Paperclip 在容器里是同一个用户。方案 A 下 Codex 不能写 Paperclip 的数据，但能读（沙箱只限制写入）；方案 B 下也能写。容器里的凭证：Paperclip 进程环境中的签名密钥、数据卷中的 secret 主密钥。威胁模型仍是 Phase 1 的"会犯错、不是有意对抗"（[#27](https://github.com/GGGxie/PAgentOS/issues/27)）。
+- 仓库必须放在数据目录下，已有仓库要在那里再 clone 一份。
+- 容器使用宿主机的 `.venv`，Python 必须由 uv 管理（`docker-setup.sh` 会检查）。
+- board key 30 天过期（Paperclip 默认值），过期后重新运行 `pagent board-login`。
+- 开发机上的 docker 需要 sudo，启动、停止、升级都由用户执行。
+- `scripts/paperclip.sh` 的备份和恢复演练依赖宿主机上的 Paperclip CLI，Docker 部署不能用；Paperclip 仍在数据卷里每小时自动备份。
+
+## 重新评估的条件
+
+- 开发机升级到 glibc ≥ 2.28：可以改回宿主机安装（ADR-0005），宿主机上的 Codex 沙箱已实测可用。
+- Paperclip 支持把代理放进单独的容器或 OS 用户（Phase 2，[#27](https://github.com/GGGxie/PAgentOS/issues/27)）。

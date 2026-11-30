@@ -4,6 +4,12 @@ The code under test was written by an agent, so it is untrusted. Checks run via
 `codex sandbox` with `workspace-write` (writes limited to the workspace and temp
 dirs) and network disabled. The child environment is rebuilt from scratch so
 Paperclip credentials (PAPERCLIP_*) never reach the checked code.
+
+On Linux `codex sandbox` uses bubblewrap (user namespaces). In the Docker
+deployment (ADR-0007) it works only when the container may create user
+namespaces; where it cannot, container isolation makes the Paperclip container
+the only boundary: checks run directly, with the same rebuilt environment, and
+are recorded as not sandboxed.
 """
 
 from __future__ import annotations
@@ -57,12 +63,13 @@ class SandboxUnavailable(RuntimeError):
 
 
 def resolve_codex(codex_bin: str | None) -> str:
-    candidates = [codex_bin] if codex_bin else []
-    candidates.append(shutil.which("codex") or "")
-    for c in candidates:
-        if c and os.path.isfile(c) and os.access(c, os.X_OK):
-            return c
-    hint = "run scripts/paperclip.sh link-codex, or set PAGENT_CODEX_BIN"
+    """The configured binary, or `codex` on PATH when none is configured. A configured binary that
+    is missing is an error, not a reason to use PATH: other programs are called codex too (the dev
+    machine has one in /usr/bin), and the Paperclip image ships a different Codex version."""
+    candidate = codex_bin or shutil.which("codex") or ""
+    if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+        return candidate
+    hint = "run scripts/paperclip.sh link-codex (Docker deployment: scripts/docker-setup.sh), or set PAGENT_CODEX_BIN"
     if codex_bin and os.path.islink(codex_bin):
         raise SandboxUnavailable(f"codex link is broken: {codex_bin} -> {os.readlink(codex_bin)}; {hint}")
     raise SandboxUnavailable(f"codex binary not found ({codex_bin or 'PATH'}); {hint}")
@@ -92,15 +99,17 @@ def run_check(
     timeout_sec: int,
     *,
     codex_bin: str | None = None,
-    allow_unsandboxed: bool = False,
+    sandbox: bool = True,
 ) -> CheckResult:
-    sandboxed = True
-    try:
-        cmd = sandbox_argv(resolve_codex(codex_bin), argv)
-    except SandboxUnavailable as exc:
-        if not allow_unsandboxed:
+    """`sandbox=False` runs the command directly; only for container isolation. A missing sandbox fails the check."""
+    sandboxed = sandbox
+    if sandbox:
+        try:
+            cmd = sandbox_argv(resolve_codex(codex_bin), argv)
+        except SandboxUnavailable as exc:
             return CheckResult(name, argv, None, False, 0.0, "", "", False, error=str(exc))
-        cmd, sandboxed = list(argv), False
+    else:
+        cmd = list(argv)
 
     with tempfile.TemporaryDirectory(prefix="pagent-check-") as tmp:
         env = {k: os.environ[k] for k in PASSTHROUGH_ENV if k in os.environ}

@@ -67,3 +67,4 @@ Paperclip `codex_local` 在 macOS 上的默认行为与 MVP 要求冲突：新�
   - 不用 `PAPERCLIP_CODEX_PROVIDERS`：它只作用于运行，harness 的 hello 探针不读取，agent 会一直处于暂停状态。
   - 写 `OPENAI_API_KEY` 而不是自定义变量名：没有这个变量（也没有 ChatGPT 登录）时，Paperclip 拒绝启动 Codex。
   - 实测（本地 Paperclip 2026.1117.0 实例 + 假网关）：harness 探针把请求发到配置的地址，带着 secret 里的 key；轮换后带的是新 key；API 返回和源文件里都没有 key。用全新 `CODEX_HOME` 在主目录下的仓库中运行 Codex，不会加载 `~/.codex/config.toml` 里的 MCP 服务器。
+- 2026-11-30（[#34](https://github.com/GGGxie/PAgentOS/issues/34)）：Linux 上 Codex 0.160.0 的沙箱是 bubblewrap（npm 包附带 `codex-resources/bwrap`，必须放在可执行文件旁边）。在开发机宿主机（内核 4.14，没有 Landlock）上实测 `codex sandbox` 可用：写入限于工作区、主目录只读、禁网、退出码透传。开发机用 Docker 部署（ADR-0007）：`scripts/fetch-codex.py` 按 lockfile 安装整个平台包到数据目录。容器里的沙箱需要能创建 user namespace；不能时可选 `bin/pagent bootstrap --isolation container`，此时 `dangerouslyBypassApprovalsAndSandbox` 为 `true`，验收命令也不经过 `codex sandbox`，容器是唯一的边界。

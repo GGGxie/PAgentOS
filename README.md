@@ -10,7 +10,7 @@
                   └─ Acceptance Verifier（process，运行验收命令）
 ```
 
-自研部分是 `src/pagent`（11 个模块，共 2152 行 Python，含文档字符串）和一个 Hermes Skill；任务状态、调度、评审流程、运行记录、重试与重启恢复都直接使用 Paperclip 原生能力。取舍依据见 [docs/capability-gap.md](docs/capability-gap.md)。
+自研部分是 `src/pagent`（11 个模块，共 2344 行 Python，含文档字符串）、部署脚本和一个 Hermes Skill；任务状态、调度、评审流程、运行记录、重试与重启恢复都直接使用 Paperclip 原生能力。取舍依据见 [docs/capability-gap.md](docs/capability-gap.md)。
 
 ## 当前状态
 
@@ -18,17 +18,29 @@ Phase 1 进行中。任务与进度见 [GitHub Issues](https://github.com/GGGxie
 
 - 已完成：调研与架构、Paperclip 本地部署、pagent 全部命令、真实 Paperclip 上的流水线验证（模拟执行者）。
 - 按公司资源部署：Hermes 和 Codex 都使用公司提供的模型网关（[#15](https://github.com/GGGxie/PAgentOS/issues/15)、[#33](https://github.com/GGGxie/PAgentOS/issues/33)）。
-- 下一步：在开发机上部署整套系统（[#34](https://github.com/GGGxie/PAgentOS/issues/34)）；需要用户提供网关 key 文件（[#33](https://github.com/GGGxie/PAgentOS/issues/33)）并确认 Hermes profile（[#14](https://github.com/GGGxie/PAgentOS/issues/14)）。完成后进行真实端到端验证（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）。
+- 开发机部署（Docker Compose，[ADR-0007](docs/adr/0007-container-deployment.md)）：代码已完成，等用户在开发机上执行需要 sudo 的步骤（[#34](https://github.com/GGGxie/PAgentOS/issues/34)）；还需要网关 key 文件（[#33](https://github.com/GGGxie/PAgentOS/issues/33)）和对 Hermes profile 的确认（[#14](https://github.com/GGGxie/PAgentOS/issues/14)）。完成后进行真实端到端验证（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）。
 
 ## 快速开始
+
+开发机（Linux，Docker Compose）：
+
+```bash
+scripts/docker-setup.sh                                   # 不需要 sudo；最后打印后续步骤
+(cd deploy/docker && sudo docker-compose up -d)
+# 浏览器打开 http://localhost:3100（端口转发），注册并认领实例
+bin/pagent board-login
+bin/pagent bootstrap --codex-base-url https://<网关>/v1 --codex-model <模型> --codex-api-key-file <key 文件>   # 权限 600
+integrations/hermes/setup-profile.sh --apply
+```
+
+Mac（宿主机安装，开发本项目）：
 
 ```bash
 ./scripts/install-node.sh && ./scripts/paperclip.sh install && uv sync
 ./scripts/paperclip.sh link-codex
 ./scripts/paperclip.sh start
 ./scripts/make-sample-repo.sh
-bin/pagent bootstrap --codex-base-url https://<网关>/v1 --codex-model <模型> --codex-api-key-file <key 文件>   # 权限 600
-integrations/hermes/setup-profile.sh --apply
+bin/pagent bootstrap
 ```
 
 完整步骤与排错见 [docs/deployment.md](docs/deployment.md)。
@@ -41,7 +53,7 @@ integrations/hermes/setup-profile.sh --apply
 
 ```bash
 bin/pagent info
-bin/pagent bootstrap --project my-service --repo ~/code/my-service   # 接入一个新仓库
+bin/pagent bootstrap --project my-service --repo ~/pagentos-data/repos/my-service   # 接入一个新仓库（开发机：仓库放在数据目录）
 bin/pagent delegate --project my-service --title "..." --criterion "..." --check "python3 -m unittest -q" --protect tests/
 bin/pagent list
 bin/pagent report PER-7 --diff

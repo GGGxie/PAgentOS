@@ -12,7 +12,7 @@ PAGENT_IT=1 uv run pytest -q -m integration        # 带断言的集成测试（
 .venv/bin/python evals/simulated/run.py approve    # 单个场景
 ```
 
-两者共用 `run.py` 中的 `run_scenario()`。
+两者共用 `run.py` 中的 `run_scenario()`。创建模拟执行者等 board 操作使用 `.runtime/pagent.env` 里的 board key，`local_trusted`（Mac）和 `authenticated`（开发机容器部署）都适用。
 
 ## 2026-11-27 结果
 
