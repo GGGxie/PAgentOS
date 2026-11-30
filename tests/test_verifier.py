@@ -54,6 +54,17 @@ def test_missing_sandbox_fails_closed(sample_repo, monkeypatch):
     assert "could not run" in result["reasons"][0]
 
 
+def test_broken_codex_link_is_reported_and_fails_closed(sample_repo, tmp_path, monkeypatch):
+    apply_fix(sample_repo)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    link = tmp_path / "codex"
+    link.symlink_to(tmp_path / "removed-extension" / "codex")
+    result = evaluate(make_spec(sample_repo), None, str(sample_repo), None, codex_bin=str(link))
+    assert result["verdict"] == "fail"
+    assert "codex link is broken" in result["reasons"][0]
+    assert "link-codex" in result["reasons"][0]
+
+
 def test_spec_or_workspace_problem_fails_without_running_checks():
     result = evaluate(None, "acceptance document is missing", None, "issue has no execution workspace", codex_bin=None)
     assert result["verdict"] == "fail"

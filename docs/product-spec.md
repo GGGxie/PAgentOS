@@ -27,7 +27,7 @@
 | 控制平面 | Paperclip（npm `paperclipai`） | 2026.1117.0 |
 | 运行时 | Node.js（项目内） | 24.22.3 |
 | 个人助手 | Hermes Agent（已安装） | v0.17.0 |
-| 执行 Agent | Codex CLI（VS Code 扩展内置） | 0.162.0-alpha.17.2 |
+| 执行 Agent | Codex CLI（Paperclip 依赖中固定的版本） | 0.160.0 |
 | Integration Layer | Python + httpx + Pydantic，uv 管理 | Python ≥3.11 |
 | 测试 | pytest | — |
 

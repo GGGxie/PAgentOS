@@ -44,7 +44,7 @@ Paperclip `codex_local` 在 macOS 上的默认行为与 MVP 要求冲突：新�
 ## 已知限制
 
 - 订阅模式没有美元成本，只有 token。
-- Codex 二进制来自 VS Code 扩展，路径随扩展版本变化；`.runtime/bin/codex` 符号链接需要在扩展升级后重新生成（`scripts/paperclip.sh link-codex`）。
+- Codex 版本跟随 Paperclip 依赖（当前 0.160.0），升级 Paperclip 时一并变化，需要重新验证（见修订记录）。
 - macOS seatbelt 沙箱允许读取用户主目录的大部分文件，只限制写入。
 - 沙箱内网络开启（Codex 需要访问 Paperclip API 和 OpenAI）。
 
@@ -52,3 +52,11 @@ Paperclip `codex_local` 在 macOS 上的默认行为与 MVP 要求冲突：新�
 
 - Paperclip Runner 支持保留沙箱配置。
 - Phase 2 引入远程 Linux 执行环境或 API key 计费时。
+
+## 修订记录
+
+- 2026-11-27（[#26](https://github.com/GGGxie/PAgentOS/issues/26)）：Codex 二进制从 VS Code 扩展内置的 `0.162.0-alpha.17.2` 改为 Paperclip 依赖中固定的 `0.160.0`（`@paperclipai/server` 的依赖，由 `deploy/paperclip/package-lock.json` 锁定）。原因：
+  - 扩展路径带版本号，扩展升级后链接失效；
+  - alpha 版本号无法被 Paperclip 的版本检查解析；
+  - 0.160.0 是 Paperclip 自身固定和测试的版本，安装可重复。
+  已实测 0.160.0 的 `codex sandbox` 行为一致（写入限于工作区、禁网、退出码透传）。`scripts/paperclip.sh run` 启动时检查链接，失效时自动重新链接；`CODEX_BIN` 仍可覆盖。

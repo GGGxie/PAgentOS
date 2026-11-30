@@ -117,7 +117,7 @@ Paperclip 的 Codex 适配器把 `auth.json` 以**符号链接**方式放入受�
 |---|---|---|---|
 | Paperclip | 内嵌 PostgreSQL 18.1（`<PAPERCLIP_HOME>/instances/<id>/db`，端口 54329）；运行日志为本地 NDJSON；每小时自动备份 | `local_trusted` 只允许回环地址，`127.0.0.1:3100` | Node ≥24.11；`paperclipai run`；无需 Docker |
 | Hermes | `~/.hermes`（SQLite、记忆、技能、cron） | gateway webhook 默认 `0.0.0.0:8644`（未启用） | 已安装 |
-| Codex | `$CODEX_HOME`（会话、登录） | 访问 OpenAI | VS Code 扩展内置二进制 |
+| Codex | `$CODEX_HOME`（会话、登录） | 访问 OpenAI | 使用 Paperclip 依赖中固定的 0.160.0（ADR-0004 修订记录） |
 | LiteLLM（Phase 2） | PostgreSQL（预算/key 必需） | 默认 `0.0.0.0:4000` | `uv tool install 'litellm[proxy]==<pinned>'` |
 | Langfuse（Phase 4） | PostgreSQL + ClickHouse + Redis + S3 | — | Docker Compose / Helm |
 
@@ -154,7 +154,7 @@ Integration Layer 不保存任何持久业务状态：任务、运行、验收�
 | 推送通知 | Hermes 不能被动收到完成事件 | Phase 1 轮询；Phase 2 评估插件或 WebSocket 转发 |
 | `idempotencyKey` 只保留 7 天 | 7 天后同一请求可能重复建任务 | 另有 48 小时同名开放任务检测；文档说明 |
 | 服务器在 Agent 完成后、上报前崩溃 | 至少一次（at-least-once）执行，任务可能被重跑一次 | Paperclip 原生行为；验收器幂等 |
-| Codex CLI 版本号 `0.162.0-alpha.17.2` 无法被适配器解析 | 环境自检可能误报模型版本不符；不阻塞运行（UNVERIFIED） | 实测确认 |
+| ~~Codex CLI 版本号 `0.162.0-alpha.17.2` 无法被适配器解析~~ | 已规避：改用 Paperclip 固定的 0.160.0（[#26](https://github.com/GGGxie/PAgentOS/issues/26)） | — |
 
 ## 7. 实测补充（2026-11-27，本机 Paperclip 2026.1117.0）
 

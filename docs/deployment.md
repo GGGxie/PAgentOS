@@ -10,7 +10,7 @@
 | git | 2.39+ | 系统自带 |
 | uv | 0.9+ | 安装 pagent 的 Python 环境 |
 | Python | 3.11+（uv 管理） | pagent；测试仓库用系统 `python3`（3.9+） |
-| Codex CLI | 0.162.0-alpha（VS Code ChatGPT 扩展内置） | `scripts/paperclip.sh link-codex` 自动查找 |
+| Codex CLI | 0.160.0（Paperclip 依赖中固定的版本） | `scripts/paperclip.sh install` 一并安装并链接到 `.runtime/bin/codex`；不依赖 VS Code 扩展 |
 | Hermes | v0.17.0 | 已安装；MVP 使用独立 profile |
 | 网络 | 能访问 nodejs.org、registry.npmjs.org | 仅安装时需要 |
 
@@ -81,5 +81,5 @@ bin/pagent info                                   # Codex Engineer 应为 idle
 |---|---|---|
 | `Cannot assign work to a paused agent` | Codex 代理未通过 Paperclip 的 harness 检查（通常是未登录） | `./scripts/paperclip.sh codex-login`，然后 `bin/pagent bootstrap` |
 | `doctor` 报 Node 版本错误 | 没有使用项目内 Node | 通过 `scripts/paperclip.sh` 启动 |
-| 验收器报 `codex binary not found` | VS Code 扩展升级后旧路径失效 | `./scripts/paperclip.sh link-codex` |
+| 验收器或 bootstrap 报 `codex link is broken` / `codex binary not found` | `.runtime/bin/codex` 链接失效，或 Paperclip 依赖未安装 | `./scripts/paperclip.sh ensure-codex`（`run` 启动时也会自动修复） |
 | `Cross-issue writes need a run` | 代理 key 在心跳运行外修改任务 | 预期行为；`pagent cancel` 使用 board key |

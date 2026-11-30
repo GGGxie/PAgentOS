@@ -2,7 +2,8 @@
 # 管理项目内的 Paperclip 实例（local_trusted，仅 127.0.0.1）。
 #
 #   scripts/paperclip.sh install      npm ci 固定版本，补齐内嵌 PostgreSQL 符号链接
-#   scripts/paperclip.sh link-codex   把 VS Code 扩展内置的 codex 链接到 .runtime/bin/codex
+#   scripts/paperclip.sh link-codex   把 Paperclip 依赖中固定版本的 codex 链接到 .runtime/bin/codex（CODEX_BIN 可覆盖）
+#   scripts/paperclip.sh ensure-codex 检查 codex 链接，缺失或失效时重新链接（run 会自动执行）
 #   scripts/paperclip.sh codex-login  为 Paperclip 单独登录 Codex（CODEX_HOME=.runtime/codex-home）
 #   scripts/paperclip.sh run          前台运行（首次运行会先 onboard）
 #   scripts/paperclip.sh start|stop   后台运行 / 停止（日志 .runtime/logs/paperclip.log）
@@ -49,21 +50,44 @@ cmd_install() {
     [ -f "$pkg/scripts/hydrate-symlinks.js" ] && (cd "$pkg" && node scripts/hydrate-symlinks.js)
   done
   "$PAPERCLIP" --version
+  cmd_link_codex
 }
 
-find_codex() {
-  local candidates
-  candidates=$(ls -d "$HOME"/.vscode/extensions/openai.chatgpt-*/bin/*/codex "$HOME"/.cursor/extensions/openai.chatgpt-*/bin/*/codex 2>/dev/null | sort -V || true)
-  [ -n "$candidates" ] && echo "$candidates" | tail -1
+# Paperclip 依赖中固定版本的 Codex 原生二进制（版本由 deploy/paperclip/package-lock.json 决定，
+# 与 Paperclip 自身测试的版本一致）。按 @openai/codex 包装脚本相同的规则解析平台包。
+bundled_codex() {
+  node -e '
+    const path = require("path"), fs = require("fs");
+    const server = path.join(process.argv[1], "node_modules/@paperclipai/server");
+    const triples = { darwin: { arm64: "aarch64-apple-darwin", x64: "x86_64-apple-darwin" },
+                      linux: { arm64: "aarch64-unknown-linux-musl", x64: "x86_64-unknown-linux-musl" } };
+    const pkgs = { "aarch64-apple-darwin": "darwin-arm64", "x86_64-apple-darwin": "darwin-x64",
+                   "aarch64-unknown-linux-musl": "linux-arm64", "x86_64-unknown-linux-musl": "linux-x64" };
+    const triple = (triples[process.platform] || {})[process.arch];
+    if (!triple) process.exit(1);
+    const codexPkg = require.resolve("@openai/codex/package.json", { paths: [server] });
+    const platPkg = require.resolve(`@openai/codex-${pkgs[triple]}/package.json`, { paths: [path.dirname(codexPkg)] });
+    const bin = path.join(path.dirname(platPkg), "vendor", triple, "bin", "codex");
+    if (!fs.existsSync(bin)) process.exit(1);
+    console.log(bin);
+  ' "$DEPLOY" 2>/dev/null
 }
 
 cmd_link_codex() {
-  local src="${CODEX_BIN:-$(find_codex)}"
-  [ -n "$src" ] && [ -x "$src" ] || { echo "codex binary not found; set CODEX_BIN=/path/to/codex" >&2; exit 1; }
+  local src="${CODEX_BIN:-$(bundled_codex)}"
+  [ -n "$src" ] && [ -x "$src" ] || { echo "codex binary not found: run scripts/paperclip.sh install, or set CODEX_BIN=/path/to/codex" >&2; exit 1; }
   mkdir -p "$RUNTIME/bin" "$CODEX_HOME"
   chmod 700 "$CODEX_HOME"
   ln -sfn "$src" "$RUNTIME/bin/codex"
   echo "linked $RUNTIME/bin/codex -> $src ($("$RUNTIME/bin/codex" --version))"
+}
+
+# 链接缺失或失效（例如指向已删除的目录）时，重新链接到固定版本。
+ensure_codex_link() {
+  if [ ! -x "$RUNTIME/bin/codex" ]; then
+    echo "codex link missing or broken: $RUNTIME/bin/codex -> $(readlink "$RUNTIME/bin/codex" 2>/dev/null || echo none); relinking" >&2
+    CODEX_BIN="" cmd_link_codex >&2
+  fi
 }
 
 cmd_codex_login() {
@@ -76,6 +100,7 @@ cmd_codex_login() {
 
 cmd_run() {
   require_install
+  ensure_codex_link
   mkdir -p "$PAPERCLIP_HOME" "$RUNTIME/logs"
   if [ ! -f "$(instance_config)" ]; then
     exec "$PAPERCLIP" onboard --yes --no-install-service --data-dir "$PAPERCLIP_HOME"
@@ -122,6 +147,7 @@ cmd_env() {
 case "${1:-}" in
   install) cmd_install ;;
   link-codex) cmd_link_codex ;;
+  ensure-codex) ensure_codex_link; "$RUNTIME/bin/codex" --version ;;
   codex-login) shift; cmd_codex_login "$@" ;;
   run) cmd_run ;;
   start) cmd_start ;;

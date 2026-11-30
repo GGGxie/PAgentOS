@@ -48,6 +48,8 @@ def cmd_bootstrap(args: argparse.Namespace, settings: Settings) -> int:
     if not (repo / ".git").exists():
         raise ConfigError(f"repository not found: {repo} (run scripts/make-sample-repo.sh)")
     codex_bin = args.codex_bin or settings.codex_bin or str(root / ".runtime" / "bin" / "codex")
+    if not (os.path.isfile(codex_bin) and os.access(codex_bin, os.X_OK)):
+        raise ConfigError(f"codex binary not found or link broken: {codex_bin} (run scripts/paperclip.sh link-codex)")
     worktrees = Path(settings.worktree_root or root / ".runtime" / "worktrees").resolve()
     worktrees.mkdir(parents=True, exist_ok=True)
 

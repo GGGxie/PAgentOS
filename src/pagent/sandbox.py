@@ -62,7 +62,10 @@ def resolve_codex(codex_bin: str | None) -> str:
     for c in candidates:
         if c and os.path.isfile(c) and os.access(c, os.X_OK):
             return c
-    raise SandboxUnavailable("codex binary not found; set PAGENT_CODEX_BIN")
+    hint = "run scripts/paperclip.sh link-codex, or set PAGENT_CODEX_BIN"
+    if codex_bin and os.path.islink(codex_bin):
+        raise SandboxUnavailable(f"codex link is broken: {codex_bin} -> {os.readlink(codex_bin)}; {hint}")
+    raise SandboxUnavailable(f"codex binary not found ({codex_bin or 'PATH'}); {hint}")
 
 
 def sandbox_argv(codex: str, argv: list[str]) -> list[str]:
