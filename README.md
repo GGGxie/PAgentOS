@@ -10,7 +10,7 @@
                   └─ Acceptance Verifier（process，运行验收命令）
 ```
 
-自研部分是 `src/pagent`（11 个模块，共 2353 行 Python，含文档字符串）和一个 Hermes Skill；任务状态、调度、评审流程、运行记录、重试与重启恢复都直接使用 Paperclip 原生能力。取舍依据见 [docs/capability-gap.md](docs/capability-gap.md)。
+自研部分是 `src/pagent`（11 个模块，共 2152 行 Python，含文档字符串）和一个 Hermes Skill；任务状态、调度、评审流程、运行记录、重试与重启恢复都直接使用 Paperclip 原生能力。取舍依据见 [docs/capability-gap.md](docs/capability-gap.md)。
 
 ## 当前状态
 
@@ -18,7 +18,7 @@ Phase 1 进行中。任务与进度见 [GitHub Issues](https://github.com/GGGxie
 
 - 已完成：调研与架构、Paperclip 本地部署、pagent 全部命令、真实 Paperclip 上的流水线验证（模拟执行者）。
 - 按公司资源部署：Hermes 和 Codex 都使用公司提供的模型网关（[#15](https://github.com/GGGxie/PAgentOS/issues/15)、[#33](https://github.com/GGGxie/PAgentOS/issues/33)）。
-- 等待用户：[#33](https://github.com/GGGxie/PAgentOS/issues/33) 提供网关 key 文件、[#14](https://github.com/GGGxie/PAgentOS/issues/14) 确认 Hermes profile、[#32](https://github.com/GGGxie/PAgentOS/issues/32) 本机 3100 端口被 IDE 转发占用。完成后进行真实端到端验证（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）。
+- 下一步：在开发机上部署整套系统（[#34](https://github.com/GGGxie/PAgentOS/issues/34)）；需要用户提供网关 key 文件（[#33](https://github.com/GGGxie/PAgentOS/issues/33)）并确认 Hermes profile（[#14](https://github.com/GGGxie/PAgentOS/issues/14)）。完成后进行真实端到端验证（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）。
 
 ## 快速开始
 
@@ -46,11 +46,9 @@ bin/pagent delegate --project my-service --title "..." --criterion "..." --check
 bin/pagent list
 bin/pagent report PER-7 --diff
 bin/pagent cancel PER-8 --reason "需求变更"
-bin/pagent source list                                              # 已配置的 Paperclip 实例（源）
-bin/pagent --source devbox list                                     # 在另一个实例上操作
 ```
 
-连接其他机器上的 Paperclip（例如通过 SSH 隧道）见 [docs/deployment.md](docs/deployment.md#连接其他-paperclip-实例源)。只连接资源归属相同的实例：这套部署按公司资源配置，不接入个人机器上的 Paperclip。
+所有组件运行在同一台机器上。日常使用部署在开发机（[#34](https://github.com/GGGxie/PAgentOS/issues/34)），Mac 只用于开发本项目。
 
 ## 文档
 

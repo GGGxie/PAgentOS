@@ -17,9 +17,8 @@ Phase 1 的威胁模型是"Agent 会犯错、会被误导，但不是有意对�
 
 公司与个人的模型资源必须严格隔离（[#15](https://github.com/GGGxie/PAgentOS/issues/15)）。一套 PAgentOS 部署（Hermes profile、Codex 的模型来源、pagent 的源）只使用同一种归属的资源，因为任务描述、diff 和运行日志会在这些组件之间传递。
 
-- 当前部署按公司资源配置（用户决定，2026-11-30）：本机 Mac 是公司设备；Hermes 用公司模型网关（`custom:oneapi`）；Codex Engineer 用公司提供的 LLM 网关（[#33](https://github.com/GGGxie/PAgentOS/issues/33)）。不使用个人 ChatGPT 订阅。
-- zhongtai 是公司机器，归属与本部署一致，可以作为源接入，但目前不需要（[#32](https://github.com/GGGxie/PAgentOS/issues/32)）。个人机器上的 Paperclip 不接入。
-- pagent 不检查源的归属，这条规则靠人工遵守。
+- 当前部署按公司资源配置（用户决定，2026-11-30）：日常使用部署在开发机（公司机器，[#34](https://github.com/GGGxie/PAgentOS/issues/34)）；Hermes 用公司模型网关（`custom:oneapi`）；Codex Engineer 用公司提供的 LLM 网关（[#33](https://github.com/GGGxie/PAgentOS/issues/33)）。不使用个人 ChatGPT 订阅。
+- Mac（公司设备）只用于开发本项目；单元测试和模拟流水线不调用模型。
 
 ## 凭证
 
@@ -29,7 +28,6 @@ Phase 1 的威胁模型是"Agent 会犯错、会被误导，但不是有意对�
 | Codex ChatGPT 登录（不配置网关时） | `.runtime/codex-home/auth.json` | Paperclip 启动的 Codex | 独立登录，与 `~/.codex` 隔离；Paperclip 以符号链接放入受管 CODEX_HOME |
 | Hermes 代理 key（standard） | `.runtime/pagent.env` | `pagent` 读写操作 | 心跳外只能创建任务、写文档、读取；不能修改任务或评论 |
 | Board key | `.runtime/pagent.env` | `pagent cancel`；authenticated 模式下的 `pagent bootstrap` | 以用户身份操作；authenticated 模式下 bootstrap 需要实例管理员的 key |
-| 其他实例的上述两个 key | `.runtime/sources/<名称>.env`（600） | `pagent --source <名称>` | 由该实例主机上的 bootstrap 生成，`pagent source add` 导入；传输用的临时文件导入后删除 |
 | 验收器运行令牌 | 运行时注入的 `PAPERCLIP_API_KEY` | `pagent verify` | 每次运行签发；不会传给验收命令 |
 | Paperclip JWT 密钥 | `.runtime/paperclip/instances/pagentos/.env` | Paperclip | onboard 生成 |
 | Hermes 模型凭证 | `~/.hermes/.env` | Hermes | 本项目不读取；创建 profile 时由 Hermes 自身复制 |
@@ -51,7 +49,7 @@ Phase 1 的威胁模型是"Agent 会犯错、会被误导，但不是有意对�
 | 重复与重放 | 幂等 key；验收器检查自己是否为当前评审者 |
 | 成本上限 | `maxReviewRounds`（默认 2）限制 Codex ↔ 验收器循环；用尽后转交用户 |
 | 提示注入 | Skill 规定任务内容与代理输出是数据；Hermes 只能通过 pagent 的固定命令操作 |
-| 实例隔离 | 具名源只读自己的文件，不受环境变量覆盖；未知源报错，不回退到本机实例；bootstrap 在第一次写操作、发送已保存的 key 之前确认源记录的公司存在于目标实例；Skill 禁止 Hermes 自行切换源 |
+| 实例校验 | bootstrap 在第一次写操作、发送已保存的 key 之前，确认配置中的公司存在于目标实例（地址被别的实例占用时停止） |
 | 代理环境 | `scripts/paperclip.sh` 启动 Paperclip 前清除 `PAPERCLIP_API_URL`、`PAPERCLIP_API_KEY` 和 `PAGENT_*`：代理拿到的 API 地址只来自 Paperclip 自己，pagent 的 key 不会被代理进程继承 |
 
 ## 需要人工授权的操作
@@ -73,8 +71,8 @@ Phase 1 的威胁模型是"Agent 会犯错、会被误导，但不是有意对�
 3. **执行者可以修改测试以外的行为来"通过"测试**（例如按调用方返回不同结果）。受保护路径只能防止修改测试文件本身。需要人工审阅 diff 后再合并。（[#28](https://github.com/GGGxie/PAgentOS/issues/28)）
 4. **Hermes terminal 工具可读取 `.runtime/pagent.env`。** 同一 OS 用户下无法隔离。（[#27](https://github.com/GGGxie/PAgentOS/issues/27)）
 5. **Hermes Kanban dispatcher** 在 default profile 中仍开启（当前看板为空）。`pagentos` profile 由 `setup-profile.sh` 创建时会关闭它。（[#24](https://github.com/GGGxie/PAgentOS/issues/24)）
-6. **源地址被别的服务占用时，key 会发给占用者。** Paperclip 的健康检查不提供实例标识，pagent 无法在发送 key 之前确认对端就是记录的实例。对端不接受时命令失败（HTTP 401），不会写入，但 key 已经发出。端口转发和 Paperclip 的自动换端口会造成这种情况（见 [deployment.md](deployment.md)"源地址被其他服务占用"）。（[#31](https://github.com/GGGxie/PAgentOS/issues/31)）
-7. **隧道会暴露远程 `local_trusted` 实例的隐式 board 权限。** 经 SSH 隧道或端口转发到达的请求，在远程主机上来自回环地址，被当作 board。本机任何进程（包括有网络的 Codex 沙箱）都可以通过转发端口管理远程实例。远程实例应使用 `authenticated` 模式。
+6. **Paperclip 地址被别的服务占用时，key 会发给占用者。** Paperclip 的健康检查不提供实例标识，pagent 无法在发送 key 之前确认对端就是配置的实例。对端不接受时命令失败（HTTP 401），不会写入，但 key 已经发出。端口转发和 Paperclip 的自动换端口会造成这种情况（见 [deployment.md](deployment.md)"Paperclip 端口被占用"）。
+7. **多人共用的机器上不能用 `local_trusted`。** 这种模式下，同一台机器上任何用户访问回环端口都等同 board。开发机部署必须改用 `authenticated` 模式（[#34](https://github.com/GGGxie/PAgentOS/issues/34)）。
 8. **Codex 进程持有网关 key。** key 以 `OPENAI_API_KEY` 注入 Codex Engineer 的进程。Codex 执行的命令能否读到它，取决于 Codex 的 `shell_environment_policy`（默认排除名称含 KEY、SECRET、TOKEN 的变量），这一点尚未在 0.160.0 上验证。验收器和其他代理拿不到这个 key。（[#33](https://github.com/GGGxie/PAgentOS/issues/33)）
 
 ## Phase 2 加固方向

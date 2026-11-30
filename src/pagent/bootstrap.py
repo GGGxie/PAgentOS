@@ -245,14 +245,15 @@ def bootstrap(
     board.get("/health")
 
     companies = items(board.get("/companies"))
-    # A source belongs to exactly one instance. If its address now reaches
-    # another Paperclip (a port forward took the port, or the instance was
-    # reset), stop before the first write and before any saved key is sent.
+    # The saved configuration belongs to exactly one instance. If its address
+    # now reaches another Paperclip (a port forward took the port, or the
+    # instance was reset), stop before the first write and before any saved
+    # key is sent.
     if existing.company_id and not any(c.get("id") == existing.company_id for c in companies):
         raise ConfigError(
-            f"company {existing.company_id} recorded for source {existing.source} does not exist at {board.origin}: "
+            f"company {existing.company_id} from the saved configuration does not exist at {board.origin}: "
             "the address reaches a different Paperclip instance, or the instance was reset. Nothing was changed. "
-            "Check the address with `pagent source list`; if the instance was reset on purpose, delete the source file and bootstrap again."
+            "Check PAPERCLIP_API_URL in .runtime/pagent.env; if the instance was reset on purpose, delete that file and bootstrap again."
         )
 
     flags = board.get("/instance/settings/experimental")

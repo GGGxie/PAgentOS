@@ -124,7 +124,7 @@ pagent 没有数据库。重复请求依靠 Paperclip 的 `idempotencyKey`。
 
 ## 6. 部署拓扑（Phase 1）
 
-单台 macOS，全部状态在项目 `.runtime/` 下：
+单台机器（已在 macOS 验证；开发机 Linux 部署见 [#34](https://github.com/GGGxie/PAgentOS/issues/34)），全部状态在项目 `.runtime/` 下：
 
 | 路径 | 内容 |
 |---|---|
@@ -134,7 +134,6 @@ pagent 没有数据库。重复请求依靠 Paperclip 的 `idempotencyKey`。
 | `.runtime/codex-home` | Paperclip 专用的 Codex 登录（与 `~/.codex` 隔离） |
 | `.runtime/repos/sample-app` | MVP 测试仓库 |
 | `.runtime/worktrees` | 每个任务的 git worktree |
-| `.runtime/pagent.env` | `default` 源：pagent 使用的 Paperclip 地址、ID、API key（权限 600） |
-| `.runtime/sources/<名称>.env` | 其他 Paperclip 实例（具名源），由该实例主机上的 bootstrap 生成后导入 |
+| `.runtime/pagent.env` | pagent 使用的 Paperclip 地址、ID、API key（权限 600） |
 
-Paperclip 监听 `127.0.0.1:3100`，内嵌 PostgreSQL 监听回环地址 `54329`。pagent 一次只连接一个源（一个 Paperclip 实例），用 `--source` 或 `PAGENT_SOURCE` 选择；任务在哪个源上创建，就只在那个源上可见。部署步骤见 [deployment.md](deployment.md)。
+Paperclip 监听 `127.0.0.1:3100`，内嵌 PostgreSQL 监听回环地址 `54329`。所有组件在同一台机器上运行：bootstrap 写入的是本机路径，验收器在本机的 worktree 里跑测试。部署步骤见 [deployment.md](deployment.md)。
