@@ -57,7 +57,7 @@ scripts/               安装、启停、测试仓库生成
 evals/fixtures/        MVP 测试仓库源码
 evals/mvp/             端到端验证记录
 docs/                  规格、架构、调研、安全、部署、ADR
-tasks/                 实施计划与任务看板
+tasks/plan.md          实施计划与 Issue 索引（任务在 GitHub Issues）
 .runtime/              运行时状态（不进版本库）
 ```
 
@@ -77,7 +77,7 @@ def idempotency_key(project_id: str, title: str, spec: AcceptanceSpec) -> str:
 ## Testing Strategy
 
 - 单元测试：`httpx.MockTransport` 模拟 Paperclip；临时 git 仓库测试 diff 与受保护路径检查。
-- 集成测试：针对本机真实 Paperclip（`PAGENT_IT=1` 时运行），覆盖幂等创建、验收器通过/退回、报告。
+- 集成测试：针对本机真实 Paperclip（`PAGENT_IT=1` 时运行），覆盖幂等创建、验收器通过/退回、报告。尚未实现，目前由 `evals/simulated/run.py` 承担，见 [#19](https://github.com/GGGxie/PAgentOS/issues/19)。
 - 端到端：真实 Hermes + Paperclip + Codex，至少一次成功、一次失败，记录在 `evals/mvp/`。
 - Mock 测试结果不作为真实集成成功的证据。
 
@@ -113,6 +113,6 @@ def idempotency_key(project_id: str, title: str, spec: AcceptanceSpec) -> str:
 
 ## Open Questions
 
-1. Hermes 当前模型提供方 `custom:oneapi` 是个人资源还是公司资源？MVP 会消耗它。
-2. 是否同意创建 Hermes profile `pagentos`（`--clone`，会复制 default profile 的 `.env`、记忆和技能）用于 MVP，而不改动 default profile？
-3. 是否同意为 Paperclip 单独登录一次 Codex（`CODEX_HOME=.runtime/codex-home`）？
+1. Hermes 当前模型提供方 `custom:oneapi` 是个人资源还是公司资源？MVP 会消耗它。（[#15](https://github.com/GGGxie/PAgentOS/issues/15)）
+2. 是否同意创建 Hermes profile `pagentos`（`--clone`，会复制 default profile 的 `.env`、记忆和技能）用于 MVP，而不改动 default profile？（[#14](https://github.com/GGGxie/PAgentOS/issues/14)）
+3. 是否同意为 Paperclip 单独登录一次 Codex（`CODEX_HOME=.runtime/codex-home`）？（[#13](https://github.com/GGGxie/PAgentOS/issues/13)）

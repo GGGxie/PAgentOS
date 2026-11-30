@@ -1,7 +1,8 @@
 # Implementation Plan: Personal Agent OS Phase 1
 
 Source spec: [docs/product-spec.md](../docs/product-spec.md)
-Task board: [tasks/todo.md](todo.md)（Markdown 看板，唯一的研发进度记录）
+
+任务追踪：[GitHub Issues](https://github.com/GGGxie/PAgentOS/issues)，按[里程碑](https://github.com/GGGxie/PAgentOS/milestones)分组。2026-11-27 起不再维护 Markdown 任务清单；本文件只保留计划、依赖、风险和 Issue 索引。任务状态以 Issue 为准。
 
 ## Overview
 
@@ -27,6 +28,28 @@ T2 pagent 骨架 + 客户端 ─────┤               ├─ T6 report/s
 
 高风险项前置：T1（Node 24 与 Paperclip 能否在本机运行）、T5（评审阶段能否被 process 代理驱动）。
 
+## Issue 索引
+
+按执行顺序排列。依赖关系记录在各 Issue 的 "blocked by" 中。
+
+| 编号 | 任务 | Issue |
+|---|---|---|
+| T0.1–T0.5 | Phase 0：调研、差距分析、架构、规格与计划 | [#1](https://github.com/GGGxie/PAgentOS/issues/1)–[#5](https://github.com/GGGxie/PAgentOS/issues/5) |
+| T1 | Paperclip 本地部署 | [#6](https://github.com/GGGxie/PAgentOS/issues/6) |
+| T2 | pagent 骨架与 Paperclip 客户端 | [#7](https://github.com/GGGxie/PAgentOS/issues/7) |
+| T3 | bootstrap 与测试仓库 | [#8](https://github.com/GGGxie/PAgentOS/issues/8) |
+| T4 | delegate | [#9](https://github.com/GGGxie/PAgentOS/issues/9) |
+| T5 | verifier | [#10](https://github.com/GGGxie/PAgentOS/issues/10) |
+| T6 | report / status / list / cancel / info | [#11](https://github.com/GGGxie/PAgentOS/issues/11) |
+| 检查点 A/B | 单元测试与流水线模拟验证 | [#12](https://github.com/GGGxie/PAgentOS/issues/12) |
+| 阻塞项 | Codex 登录、Hermes profile、模型资源归属（需要用户） | [#13](https://github.com/GGGxie/PAgentOS/issues/13)、[#14](https://github.com/GGGxie/PAgentOS/issues/14)、[#15](https://github.com/GGGxie/PAgentOS/issues/15) |
+| T7 | Hermes Skill 与 profile | [#16](https://github.com/GGGxie/PAgentOS/issues/16) |
+| T8 | 真实端到端验证（检查点 C） | [#17](https://github.com/GGGxie/PAgentOS/issues/17) |
+| T9 | 结果归档与文档收尾 | [#18](https://github.com/GGGxie/PAgentOS/issues/18) |
+| — | 规格中的集成测试缺口 | [#19](https://github.com/GGGxie/PAgentOS/issues/19) |
+
+Phase 1.x、Phase 2 与已知限制见对应里程碑。
+
 ## Risks and Mitigations
 
 | 风险 | 影响 | 缓解 |
@@ -40,6 +63,6 @@ T2 pagent 骨架 + 客户端 ─────┤               ├─ T6 report/s
 
 ## Verification Checkpoints
 
-- Checkpoint A（T1–T3）：Paperclip 运行，bootstrap 重复执行结果一致。
-- Checkpoint B（T4–T6）：在真实 Paperclip 中，模拟执行者完成后，验收器能通过和退回；报告正确。
-- Checkpoint C（T7–T8）：真实 Hermes + Codex 端到端，成功与失败各一次。
+- Checkpoint A（T1–T3）：Paperclip 运行，bootstrap 重复执行结果一致。已完成（[#12](https://github.com/GGGxie/PAgentOS/issues/12)）。
+- Checkpoint B（T4–T6）：在真实 Paperclip 中，模拟执行者完成后，验收器能通过和退回；报告正确。已完成（[#12](https://github.com/GGGxie/PAgentOS/issues/12)）。
+- Checkpoint C（T7–T8）：真实 Hermes + Codex 端到端，成功与失败各一次。见 [#17](https://github.com/GGGxie/PAgentOS/issues/17)。

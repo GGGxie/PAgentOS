@@ -11,16 +11,19 @@
 | Paperclip 本地部署（固定版本、项目内数据） | 完成 | `scripts/paperclip.sh status` |
 | pagent：委派、验收、报告、取消、bootstrap | 完成 | `uv run pytest -q`（49 项通过） |
 | 真实 Paperclip 流水线（模拟执行者） | 完成 | [evals/simulated/README.md](../evals/simulated/README.md) |
-| Codex 真实执行 | 阻塞：需要用户为 Paperclip 登录 Codex | [tasks/todo.md](../tasks/todo.md) |
-| Hermes 真实调用 | 阻塞：需要用户确认创建 profile 与模型资源归属 | 同上 |
+| Codex 真实执行 | 阻塞：需要用户为 Paperclip 登录 Codex（[#13](https://github.com/GGGxie/PAgentOS/issues/13)） | [#17](https://github.com/GGGxie/PAgentOS/issues/17) |
+| Hermes 真实调用 | 阻塞：需要用户确认 profile 与模型资源归属（[#14](https://github.com/GGGxie/PAgentOS/issues/14)、[#15](https://github.com/GGGxie/PAgentOS/issues/15)） | [#16](https://github.com/GGGxie/PAgentOS/issues/16) |
+
+各阶段的任务以 [GitHub 里程碑](https://github.com/GGGxie/PAgentOS/milestones)为准，本文只描述方向与进入条件。
 
 退出条件：[product-spec.md](product-spec.md) 的 Success Criteria 全部有真实证据（`evals/mvp/`）。
 
 ## Phase 1.x（按实际需要）
 
-- Hermes cron 定时汇报已委派任务（改动 default profile，需确认）。
-- 在 default profile 关闭 Kanban dispatcher。
-- 多个测试项目 / 真实项目接入（`pagent bootstrap --repo`，按项目配置）。
+- Hermes cron 定时汇报已委派任务（改动 default profile，需确认）：[#23](https://github.com/GGGxie/PAgentOS/issues/23)。
+- 在 default profile 关闭 Kanban dispatcher：[#24](https://github.com/GGGxie/PAgentOS/issues/24)。
+- 多个项目 / 真实仓库接入：[#20](https://github.com/GGGxie/PAgentOS/issues/20)。
+- 运维：开机自启 [#21](https://github.com/GGGxie/PAgentOS/issues/21)、异地备份 [#22](https://github.com/GGGxie/PAgentOS/issues/22)；代码精简 [#25](https://github.com/GGGxie/PAgentOS/issues/25)。
 
 ## Phase 2：异构 Agent 与模型资源
 
@@ -29,8 +32,8 @@
 - 接入 Claude Code（`claude_local`，API key 经 LiteLLM）、Hermes Worker（`hermes_local`）。
 - LiteLLM：固定版本 + 哈希、PostgreSQL、`127.0.0.1`；公司与个人资源分实例部署。
 - 规则路由：按任务标签选择执行者（`pagent delegate --executor`），记录路由理由。
-- 加固：`authenticated` 模式、独立 OS 用户或远程 Linux 执行环境。
-- 推送通知：评估 Paperclip 插件或 WebSocket 转发（ADR-0006 的重新评估条件）。
+- 加固：`authenticated` 模式、独立 OS 用户或远程 Linux 执行环境（[#27](https://github.com/GGGxie/PAgentOS/issues/27)、[#28](https://github.com/GGGxie/PAgentOS/issues/28)）。
+- 推送通知：评估 Paperclip 插件或 WebSocket 转发，见 ADR-0006 的重新评估条件（[#29](https://github.com/GGGxie/PAgentOS/issues/29)）。
 
 ## Phase 3：Agent Governance
 

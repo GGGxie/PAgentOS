@@ -56,11 +56,11 @@ Phase 1 的威胁模型是"Agent 会犯错、会被误导，但不是有意对�
 
 ## 已知缺口
 
-1. **`local_trusted` 隐式管理员。** 任何不带 token 的本机请求都被视为 board。Codex 沙箱开启了网络（需要访问 Paperclip API），因此 Codex 理论上可以修改执行策略、伪造 board 身份写文档。`pagent report` 能识别"验收证据不是验收器写的"和"没有已批准的评审决定"，但不能阻止。
-2. **沙箱允许读取用户主目录。** macOS seatbelt `workspace-write` 只限制写入，Codex 和验收命令都能读取 `~/.ssh`、`~/.hermes/.env` 等文件；Codex 有网络，存在外传风险。
-3. **执行者可以修改测试以外的行为来"通过"测试**（例如按调用方返回不同结果）。受保护路径只能防止修改测试文件本身。需要人工审阅 diff 后再合并。
-4. **Hermes terminal 工具可读取 `.runtime/pagent.env`。** 同一 OS 用户下无法隔离。
-5. **Hermes Kanban dispatcher** 在 default profile 中仍开启（当前看板为空）；`pagentos` profile 已关闭。
+1. **`local_trusted` 隐式管理员。** 任何不带 token 的本机请求都被视为 board。Codex 沙箱开启了网络（需要访问 Paperclip API），因此 Codex 理论上可以修改执行策略、伪造 board 身份写文档。`pagent report` 能识别"验收证据不是验收器写的"和"没有已批准的评审决定"，但不能阻止。（[#27](https://github.com/GGGxie/PAgentOS/issues/27)）
+2. **沙箱允许读取用户主目录。** macOS seatbelt `workspace-write` 只限制写入，Codex 和验收命令都能读取 `~/.ssh`、`~/.hermes/.env` 等文件；Codex 有网络，存在外传风险。（[#27](https://github.com/GGGxie/PAgentOS/issues/27)）
+3. **执行者可以修改测试以外的行为来"通过"测试**（例如按调用方返回不同结果）。受保护路径只能防止修改测试文件本身。需要人工审阅 diff 后再合并。（[#28](https://github.com/GGGxie/PAgentOS/issues/28)）
+4. **Hermes terminal 工具可读取 `.runtime/pagent.env`。** 同一 OS 用户下无法隔离。（[#27](https://github.com/GGGxie/PAgentOS/issues/27)）
+5. **Hermes Kanban dispatcher** 在 default profile 中仍开启（当前看板为空）。`pagentos` profile 由 `setup-profile.sh` 创建时会关闭它。（[#24](https://github.com/GGGxie/PAgentOS/issues/24)）
 
 ## Phase 2 加固方向
 

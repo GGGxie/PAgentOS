@@ -14,10 +14,10 @@
 
 ## 当前状态
 
-Phase 1 进行中，进度看板：[tasks/todo.md](tasks/todo.md)。
+Phase 1 进行中。任务与进度见 [GitHub Issues](https://github.com/GGGxie/PAgentOS/issues)，按[里程碑](https://github.com/GGGxie/PAgentOS/milestones)分组。
 
 - 已完成：调研与架构、Paperclip 本地部署、pagent 全部命令、真实 Paperclip 上的流水线验证（模拟执行者）。
-- 待用户操作：为 Paperclip 登录 Codex、确认 Hermes profile 后进行真实端到端验证。
+- 等待用户：[#13](https://github.com/GGGxie/PAgentOS/issues/13) 登录 Codex、[#14](https://github.com/GGGxie/PAgentOS/issues/14) 确认 Hermes profile、[#15](https://github.com/GGGxie/PAgentOS/issues/15) 确认模型资源归属。完成后进行真实端到端验证（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）。
 
 ## 快速开始
 
@@ -56,7 +56,8 @@ bin/pagent cancel PER-8 --reason "需求变更"
 | [docs/deployment.md](docs/deployment.md) | 安装、运行、升级、回滚 |
 | [docs/roadmap.md](docs/roadmap.md) | Phase 1–5 |
 | [docs/adr/](docs/adr/) | 架构决策记录 |
-| [tasks/](tasks/) | 实施计划与任务看板 |
+| [tasks/plan.md](tasks/plan.md) | 实施计划与 Issue 索引 |
+| [GitHub Issues](https://github.com/GGGxie/PAgentOS/issues) | 任务、进度、阻塞项 |
 
 ## 测试
 
