@@ -10,7 +10,7 @@
                   └─ Acceptance Verifier（process，运行验收命令）
 ```
 
-自研部分是 `src/pagent`（10 个模块，共 1817 行 Python，含文档字符串）和一个 Hermes Skill；任务状态、调度、评审流程、运行记录、重试与重启恢复都直接使用 Paperclip 原生能力。取舍依据见 [docs/capability-gap.md](docs/capability-gap.md)。
+自研部分是 `src/pagent`（11 个模块，共 1891 行 Python，含文档字符串）和一个 Hermes Skill；任务状态、调度、评审流程、运行记录、重试与重启恢复都直接使用 Paperclip 原生能力。取舍依据见 [docs/capability-gap.md](docs/capability-gap.md)。
 
 ## 当前状态
 

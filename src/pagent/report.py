@@ -20,6 +20,9 @@ UNAVAILABLE = "unavailable"
 ACTIVE_RUN_STATUSES = {"queued", "scheduled_retry", "running"}
 FAILED_RUN_STATUSES = {"failed", "timed_out", "interrupted"}
 MAX_RUN_DETAILS = 5
+VERIFICATION_FIELDS = ("verdict", "verified_at", "run_id", "head_sha", "base_sha", "base_source", "branch",
+                       "workspace", "diff_stat", "diff_truncated")
+CHECK_FIELDS = ("argv", "exit_code", "passed", "timed_out", "duration_sec", "sandboxed", "error", "stdout_tail", "stderr_tail")
 
 
 def _ts(value: Any) -> datetime | None:
@@ -44,8 +47,7 @@ def _agent_names(client: PaperclipClient, settings: Settings) -> dict[str, str]:
 
 
 def _usage(run: dict[str, Any]) -> Any:
-    usage = run.get("usageJson") or run.get("usage")
-    return usage if usage else UNAVAILABLE
+    return run.get("usageJson") or UNAVAILABLE
 
 
 def _cost(run: dict[str, Any]) -> Any:
@@ -69,8 +71,8 @@ def summarize_run(run: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
         "id": run.get("id"),
         "agent": names.get(agent_id, agent_id),
         "status": run.get("status"),
-        "invocation": run.get("invocationSource") or run.get("source"),
-        "wake_reason": (run.get("contextSnapshot") or {}).get("wakeReason") or run.get("wakeReason"),
+        "invocation": run.get("invocationSource"),
+        "wake_reason": (run.get("contextSnapshot") or {}).get("wakeReason"),
         "started_at": run.get("startedAt"),
         "finished_at": run.get("finishedAt"),
         "duration_sec": _duration(run.get("startedAt"), run.get("finishedAt")),
@@ -98,36 +100,17 @@ def read_verification(client: PaperclipClient, issue_id: str, verifier_id: str |
     if not doc:
         return {"present": False}
     authors = _doc_authors(client, issue_id, VERIFICATION_KEY)
-    latest = authors[0] if authors else {}
-    # Revisions are listed newest first; fall back to scanning if order differs.
+    # Trusted only if every revision (newest first) was written by the verifier agent.
     trusted = bool(authors) and all(a.get("agent") == verifier_id for a in authors)
     try:
         data = parse_tagged_json(doc.get("body") or "", VERIFICATION_TAG)
     except SpecError as exc:
         return {"present": True, "trusted_author": trusted, "parse_error": str(exc)}
-    return {
-        "present": True,
-        "trusted_author": trusted,
-        "latest_author": latest,
-        "verdict": data.get("verdict"),
-        "reasons": data.get("reasons", []),
-        "verified_at": data.get("verified_at"),
-        "run_id": data.get("run_id"),
-        "head_sha": data.get("head_sha"),
-        "base_sha": data.get("base_sha"),
-        "base_source": data.get("base_source"),
-        "branch": data.get("branch"),
-        "workspace": data.get("workspace"),
-        "changed_files": data.get("changed_files", []),
-        "protected_violations": data.get("protected_violations", []),
-        "diff_stat": data.get("diff_stat"),
-        "diff_truncated": data.get("diff_truncated"),
-        "checks": [
-            {k: c.get(k) for k in ("argv", "exit_code", "passed", "timed_out", "duration_sec", "sandboxed", "error", "stdout_tail", "stderr_tail")}
-            for c in data.get("checks", [])
-        ],
-        "_body": doc.get("body") or "",
-    }
+    fields = {k: data.get(k) for k in VERIFICATION_FIELDS}
+    fields.update({k: data.get(k) or [] for k in ("reasons", "changed_files", "protected_violations")})
+    fields["checks"] = [{k: c.get(k) for k in CHECK_FIELDS} for c in data.get("checks", [])]
+    return {"present": True, "trusted_author": trusted, "latest_author": authors[0] if authors else {},
+            **fields, "_body": doc.get("body") or ""}
 
 
 def compute_outcome(issue: dict[str, Any], runs: list[dict[str, Any]], verification: dict[str, Any], verifier_id: str | None) -> tuple[str, str]:
@@ -308,5 +291,4 @@ def cancel_task(client: PaperclipClient, settings: Settings, ref: str, reason: s
     if issue.get("status") in ("done", "cancelled"):
         return {"issue": summarize_issue(issue, client.origin), "changed": False, "note": f"already {issue.get('status')}"}
     updated = client.patch(f"/issues/{issue['id']}", {"status": "cancelled", "comment": f"Cancelled via pagent: {reason}"})
-    updated = updated.get("issue", updated) if isinstance(updated, dict) else issue
     return {"issue": summarize_issue(updated, client.origin), "changed": True}

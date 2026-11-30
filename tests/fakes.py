@@ -30,7 +30,6 @@ class FakePaperclip:
         self.add_project("proj1", "sample-app", repo_path=None, base_ref="main")
         self.calls: list[tuple[str, str]] = []
         self.bodies: list[dict[str, Any]] = []
-        self.fail_next: list[int] = []
         self.fail_on: dict[tuple[str, str], list[int]] = {}
         self.counter = 0
 
@@ -62,8 +61,6 @@ class FakePaperclip:
     def handle(self, request: httpx.Request) -> httpx.Response:
         method, path = request.method, request.url.path.removeprefix("/api")
         self.calls.append((method, path))
-        if self.fail_next:
-            return httpx.Response(self.fail_next.pop(0), json={"error": "injected"})
         if self.fail_on.get((method, path)):
             return httpx.Response(self.fail_on[(method, path)].pop(0), json={"error": "injected"})
         body = json.loads(request.content) if request.content else None

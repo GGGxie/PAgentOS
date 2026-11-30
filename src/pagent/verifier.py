@@ -37,8 +37,7 @@ def log(msg: str) -> None:
 
 
 def _issue_id_from_run(run: dict[str, Any]) -> str | None:
-    ctx = run.get("contextSnapshot") or {}
-    return run.get("issueId") or ctx.get("issueId") or ctx.get("taskId")
+    return run.get("issueId") or (run.get("contextSnapshot") or {}).get("issueId")
 
 
 def _participant_agent(issue: dict[str, Any]) -> str | None:
@@ -73,8 +72,7 @@ def load_acceptance(client: PaperclipClient, issue: dict[str, Any]) -> tuple[Acc
 
 def find_workspace(client: PaperclipClient, issue_id: str, allowed_root: str | None) -> tuple[str | None, str | None]:
     ctx = client.get(f"/issues/{issue_id}/heartbeat-context")
-    ws = ctx.get("currentExecutionWorkspace") or ctx.get("executionWorkspace") or {}
-    cwd = ws.get("cwd")
+    cwd = (ctx.get("currentExecutionWorkspace") or {}).get("cwd")
     if not cwd:
         return None, "issue has no execution workspace"
     path = Path(cwd).resolve()
@@ -183,10 +181,8 @@ def decision_comment(result: dict[str, Any], identifier: str) -> str:
 def upsert_document(client: PaperclipClient, issue_id: str, key: str, title: str, body: str, summary: str) -> None:
     current = client.get_optional(f"/issues/{issue_id}/documents/{key}")
     payload: dict[str, Any] = {"title": title, "format": "markdown", "body": body, "changeSummary": summary}
-    if current:
-        base = current.get("latestRevisionId") or (current.get("latestRevision") or {}).get("id")
-        if base:
-            payload["baseRevisionId"] = base
+    if current and current.get("latestRevisionId"):
+        payload["baseRevisionId"] = current["latestRevisionId"]
     client.put(f"/issues/{issue_id}/documents/{key}", payload)
 
 

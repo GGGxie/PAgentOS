@@ -151,12 +151,5 @@ def _parse(resp: httpx.Response, method: str, path: str) -> Any:
 
 
 def items(payload: Any) -> list[dict[str, Any]]:
-    """Paperclip list endpoints return either a bare list or an envelope."""
-    if isinstance(payload, list):
-        return payload
-    if isinstance(payload, dict):
-        for key in ("items", "data", "issues", "runs", "comments", "agents", "projects", "companies", "goals", "documents", "revisions"):
-            value = payload.get(key)
-            if isinstance(value, list):
-                return value
-    return []
+    """Rows of a list endpoint. Every endpoint pagent uses returns a bare JSON array (verified on 2026.1117.0)."""
+    return payload if isinstance(payload, list) else []

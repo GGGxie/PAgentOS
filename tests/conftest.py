@@ -52,7 +52,6 @@ def settings(tmp_path: Path) -> Settings:
     return Settings(
         api_url="http://paperclip.test", api_key="k", company_id="co1", project_id="proj1", goal_id="goal1",
         hermes_agent_id="hermes", codex_agent_id="codex", verifier_agent_id="verifier",
-        responsible_user_id="local-board",
     )
 
 

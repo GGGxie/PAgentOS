@@ -113,10 +113,10 @@ def delegate(
         },
         "idempotencyKey": key,
     }
-    created = client.post(f"/companies/{settings.company_id}/issues", {k: v for k, v in body.items() if v is not None})
-    issue = created.get("issue", created) if isinstance(created, dict) else created
+    # The response is the issue; a replayed key adds `deduplicated: true`.
+    issue = client.post(f"/companies/{settings.company_id}/issues", {k: v for k, v in body.items() if v is not None})
     issue_id = issue["id"]
-    deduplicated = bool(created.get("deduplicated")) if isinstance(created, dict) else False
+    deduplicated = bool(issue.get("deduplicated"))
 
     steps: list[str] = ["replayed existing task (no new wakeup)" if deduplicated else "created task as todo (assignee woken)"]
     if not issue.get("responsibleUserId"):

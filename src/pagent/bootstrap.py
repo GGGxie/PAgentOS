@@ -145,9 +145,6 @@ def bootstrap(
         board.patch("/instance/settings/experimental", {"enableIsolatedWorkspaces": True})
         log.append("enabled experimental isolated workspaces")
 
-    me = board.get("/cli-auth/me")
-    board_user_id = me.get("userId") or (me.get("user") or {}).get("id")
-
     company = _find(items(board.get("/companies")), "name", COMPANY_NAME)
     if not company:
         company = board.post("/companies", {"name": COMPANY_NAME, "description": "Personal agent control plane (Hermes -> Paperclip -> Codex)."})
@@ -212,7 +209,6 @@ def bootstrap(
         hermes_agent_id=ids[HERMES_AGENT],
         codex_agent_id=ids[CODEX_AGENT],
         verifier_agent_id=ids[VERIFIER_AGENT],
-        responsible_user_id=board_user_id,
         repo_path=str(repo_path),
         worktree_root=str(worktree_root),
         codex_bin=codex_bin,

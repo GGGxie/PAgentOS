@@ -8,7 +8,7 @@ Values come from the process environment, falling back to a KEY=VALUE env file
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_API_URL = "http://127.0.0.1:3100"
@@ -66,11 +66,9 @@ class Settings:
     hermes_agent_id: str | None = None
     codex_agent_id: str | None = None
     verifier_agent_id: str | None = None
-    responsible_user_id: str | None = None
     repo_path: str | None = None
     worktree_root: str | None = None
     codex_bin: str | None = None
-    extra: dict[str, str] = field(default_factory=dict)
 
     _KEYS = {
         "PAPERCLIP_API_URL": "api_url",
@@ -82,7 +80,6 @@ class Settings:
         "PAGENT_HERMES_AGENT_ID": "hermes_agent_id",
         "PAGENT_CODEX_AGENT_ID": "codex_agent_id",
         "PAGENT_VERIFIER_AGENT_ID": "verifier_agent_id",
-        "PAGENT_RESPONSIBLE_USER_ID": "responsible_user_id",
         "PAGENT_REPO_PATH": "repo_path",
         "PAGENT_WORKTREE_ROOT": "worktree_root",
         "PAGENT_CODEX_BIN": "codex_bin",
@@ -93,10 +90,7 @@ class Settings:
         environ = dict(os.environ if environ is None else environ)
         file_values = parse_env_file(env_file or Path(environ.get("PAGENT_ENV_FILE") or default_env_file()))
         merged = {**file_values, **{k: v for k, v in environ.items() if k in cls._KEYS}}
-        kwargs = {attr: merged[key] for key, attr in cls._KEYS.items() if merged.get(key)}
-        settings = cls(**kwargs)
-        settings.extra = {k: v for k, v in file_values.items() if k not in cls._KEYS}
-        return settings
+        return cls(**{attr: merged[key] for key, attr in cls._KEYS.items() if merged.get(key)})
 
     def as_env(self) -> dict[str, str]:
         out = {}
