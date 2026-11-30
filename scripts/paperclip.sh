@@ -8,6 +8,8 @@
 #   scripts/paperclip.sh run          前台运行（首次运行会先 onboard）
 #   scripts/paperclip.sh start|stop   后台运行 / 停止（日志 .runtime/logs/paperclip.log）
 #   scripts/paperclip.sh status       健康检查
+#   scripts/paperclip.sh backup [--to DIR]  立即备份数据库（默认写入实例备份目录）
+#   scripts/paperclip.sh restore-drill      恢复演练：备份 → 恢复到临时数据库 → 与运行中实例比对
 #   scripts/paperclip.sh env          打印服务器使用的环境变量（不含密钥）
 set -euo pipefail
 
@@ -134,6 +136,35 @@ cmd_stop() {
   echo "stopped"
 }
 
+# 立即做一次数据库备份（Paperclip 原生 db:backup）。--to 指定目录，例如外接硬盘或云盘同步目录。
+cmd_backup() {
+  require_install
+  local dir=""
+  if [ "${1:-}" = "--to" ]; then dir="${2:-}"; [ -n "$dir" ] || { echo "usage: backup [--to DIR]" >&2; exit 2; }; fi
+  if [ -n "$dir" ]; then
+    mkdir -p "$dir"
+    "$PAPERCLIP" db:backup --data-dir "$PAPERCLIP_HOME" --dir "$dir" --json
+  else
+    "$PAPERCLIP" db:backup --data-dir "$PAPERCLIP_HOME" --json
+  fi
+}
+
+# 恢复演练：新做一次备份，恢复到临时数据库，与运行中实例的 API 数据比对。不修改运行中的数据库。
+cmd_restore_drill() {
+  require_install
+  local tmp file
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/pagentos-backup-drill.XXXXXX")"
+  file="$("$PAPERCLIP" db:backup --data-dir "$PAPERCLIP_HOME" --dir "$tmp" --json | node -e '
+    let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
+      const j = JSON.parse(s.slice(s.indexOf("{"), s.lastIndexOf("}") + 1)); console.log(j.backupFile || "");
+    });')"
+  [ -n "$file" ] && [ -f "$file" ] || { echo "backup failed (no file reported)" >&2; exit 1; }
+  local rc=0
+  node "$ROOT/scripts/restore-drill.mjs" "$file" "$URL" || rc=$?
+  rm -f "$file" && rmdir "$tmp" 2>/dev/null || true
+  return $rc
+}
+
 cmd_status() {
   if curl -fsS -m 3 "$URL/api/health"; then echo; else echo "Paperclip not reachable at $URL" >&2; exit 1; fi
 }
@@ -153,6 +184,8 @@ case "${1:-}" in
   start) cmd_start ;;
   stop) cmd_stop ;;
   status) cmd_status ;;
+  backup) shift; cmd_backup "$@" ;;
+  restore-drill) cmd_restore_drill ;;
   env) cmd_env ;;
-  *) sed -n '2,11p' "$0"; exit 2 ;;
+  *) sed -n '2,13p' "$0"; exit 2 ;;
 esac

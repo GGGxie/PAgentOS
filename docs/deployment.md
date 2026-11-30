@@ -81,6 +81,19 @@ PAGENT_IT=1 uv run pytest -q -m integration       # 真实 Paperclip + 模拟执
 bin/pagent info                                   # Codex Engineer 应为 idle
 ```
 
+## 备份与恢复演练
+
+Paperclip 每小时自动备份数据库（纯 SQL，gzip），保留 30 天，写在实例目录 `data/backups`。这个目录和数据在同一块磁盘上，需要再复制一份到别处：
+
+```bash
+./scripts/paperclip.sh backup --to /Volumes/Backup/pagentos   # 立即备份到指定目录（外接硬盘、云盘同步目录等）
+./scripts/paperclip.sh restore-drill                          # 恢复演练
+```
+
+- `backup` 调用 Paperclip 原生的 `paperclipai db:backup`。
+- `restore-drill` 先做一次新备份，再用 Paperclip 自带的恢复函数（`@paperclipai/db` 的 `runDatabaseRestore`）恢复到临时的内嵌 PostgreSQL，并把公司、任务、代理、项目数量与运行中实例的 API 结果比对。它不连接、不修改运行中的数据库；结束后删除临时数据。
+- 真正恢复时：停止 Paperclip，备份当前 `.runtime/paperclip/instances/pagentos/db` 目录，再把备份恢复到实例数据库。这一步会覆盖数据，需要人工确认后再做。
+
 ## 停止、升级、回滚
 
 - 停止：`./scripts/paperclip.sh stop`（或停止前台进程）。重启后 Paperclip 会自动恢复运行状态，已完成任务不会重跑（见 `evals/simulated/README.md`）。
