@@ -11,7 +11,9 @@ their IDs.
 
 from __future__ import annotations
 
+import json
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -26,9 +28,80 @@ CODEX_AGENT = "Codex Engineer"
 VERIFIER_AGENT = "Acceptance Verifier"
 KEY_NAME = "pagent-cli"
 BOARD_KEY_NAME = "pagent-board-cancel"
+CODEX_SECRET_NAME = "pagent-codex-gateway-key"
+CODEX_PROVIDER_ID = "pagent_gateway"
 
 
-def desired_agents(root: Path, codex_bin: str, worktree_root: Path) -> dict[str, dict[str, Any]]:
+@dataclass(frozen=True)
+class CodexGateway:
+    """OpenAI-compatible model gateway (Responses API) used by the Codex Engineer instead of a ChatGPT login."""
+
+    base_url: str
+    model: str
+    # Only set when the Paperclip secret is created or rotated.
+    api_key: str | None = field(default=None, repr=False)
+
+
+def codex_gateway_config(gateway: CodexGateway, secret_id: str) -> dict[str, Any]:
+    """adapterConfig fields that route Codex to the gateway.
+
+    Codex 0.160.0 has no environment variable for a custom endpoint (it ignores
+    OPENAI_BASE_URL), so the provider is defined with `-c` overrides in
+    extraArgs. Paperclip passes extraArgs to every run and to the hello probe of
+    its harness check; PAPERCLIP_CODEX_PROVIDERS reaches runs but not the probe,
+    which would leave the agent paused. The key is read from OPENAI_API_KEY
+    because Paperclip refuses to launch Codex without that variable or a
+    ChatGPT login. The variable is a reference to a Paperclip secret.
+    """
+    provider = f"model_providers.{CODEX_PROVIDER_ID}"
+    overrides = {
+        "model_provider": CODEX_PROVIDER_ID,
+        f"{provider}.name": "Company LLM gateway",
+        f"{provider}.base_url": gateway.base_url,
+        f"{provider}.env_key": "OPENAI_API_KEY",
+        f"{provider}.wire_api": "responses",
+    }
+    extra_args: list[str] = []
+    for key, value in overrides.items():
+        extra_args += ["-c", f"{key}={json.dumps(value)}"]  # a JSON string is a valid TOML basic string
+    return {
+        "model": gateway.model,
+        "extraArgs": extra_args,
+        "env": {"OPENAI_API_KEY": {"type": "secret_ref", "secretId": secret_id, "version": "latest"}},
+    }
+
+
+def ensure_codex_secret(board: PaperclipClient, company_id: str, api_key: str | None, log: list[str]) -> str:
+    """Id of the company secret holding the gateway key; created or rotated only when a key is given."""
+    rows = items(board.get(f"/companies/{company_id}/secrets"))
+    existing = next((r for r in rows if r.get("name") == CODEX_SECRET_NAME and r.get("status", "active") == "active"), None)
+    if existing and api_key:
+        board.post(f"/secrets/{existing['id']}/rotate", {"value": api_key})
+        log.append(f"rotated Paperclip secret {CODEX_SECRET_NAME}")
+        return existing["id"]
+    if existing:
+        return existing["id"]
+    if not api_key:
+        raise ConfigError(f"Paperclip has no secret {CODEX_SECRET_NAME} yet: pass --codex-api-key-file FILE once to store the gateway key")
+    created = board.post(f"/companies/{company_id}/secrets", {
+        "name": CODEX_SECRET_NAME,
+        "value": api_key,
+        "description": "Model gateway key of the Codex Engineer (written by pagent bootstrap)",
+    })
+    log.append(f"stored the gateway key as Paperclip secret {CODEX_SECRET_NAME}")
+    return created["id"]
+
+
+def desired_agents(root: Path, codex_bin: str, worktree_root: Path,
+                   codex_overrides: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+    codex_config: dict[str, Any] = {
+        "engine": "cli",
+        "command": codex_bin,
+        "dangerouslyBypassApprovalsAndSandbox": False,
+        "timeoutSec": 1800,
+        "graceSec": 20,
+        **(codex_overrides or {}),
+    }
     return {
         HERMES_AGENT: {
             "role": "general",
@@ -44,13 +117,7 @@ def desired_agents(root: Path, codex_bin: str, worktree_root: Path) -> dict[str,
             "capabilities": "Implements code changes and runs tests inside an isolated git worktree.",
             "adapterType": "codex_local",
             "runner": "legacy",
-            "adapterConfig": {
-                "engine": "cli",
-                "command": codex_bin,
-                "dangerouslyBypassApprovalsAndSandbox": False,
-                "timeoutSec": 1800,
-                "graceSec": 20,
-            },
+            "adapterConfig": codex_config,
             "runtimeConfig": {"heartbeat": {"enabled": False, "wakeOnDemand": True, "maxConcurrentRuns": 1}},
         },
         VERIFIER_AGENT: {
@@ -165,11 +232,14 @@ def bootstrap(
     board_key_checker: Any = None,
     base_ref: str = "main",
     extra_project: tuple[str, Path, str] | None = None,
+    codex_gateway: CodexGateway | None = None,
 ) -> tuple[Settings, list[str]]:
     """Return (settings, log). `key_checker(key) -> agent_id | None` validates a saved key.
 
     The default project (PROJECT_NAME, `repo_path`) is always converged; `extra_project`
     (name, repo path, base ref) adds or converges one more repository-bound project.
+    With `codex_gateway`, the Codex Engineer calls that gateway with a key kept in a
+    Paperclip secret; without it, Codex uses its own login (ChatGPT).
     """
     log: list[str] = []
     board.get("/health")
@@ -209,9 +279,14 @@ def bootstrap(
         ensure_project(board, cid, goal["id"], name=extra_name, repo_path=extra_repo, base_ref=extra_ref,
                        worktree_root=worktree_root, log=log)
 
+    codex_overrides = None
+    if codex_gateway:
+        secret_id = ensure_codex_secret(board, cid, codex_gateway.api_key, log)
+        codex_overrides = codex_gateway_config(codex_gateway, secret_id)
+
     agents = items(board.get(f"/companies/{cid}/agents"))
     ids: dict[str, str] = {}
-    for name, spec in desired_agents(root, codex_bin, worktree_root).items():
+    for name, spec in desired_agents(root, codex_bin, worktree_root, codex_overrides).items():
         row = _find(agents, "name", name)
         if not row:
             row = board.post(f"/companies/{cid}/agents", {"name": name, **spec})
@@ -257,5 +332,7 @@ def bootstrap(
         repo_path=str(repo_path),
         worktree_root=str(worktree_root),
         codex_bin=codex_bin,
+        codex_base_url=codex_gateway.base_url if codex_gateway else None,
+        codex_model=codex_gateway.model if codex_gateway else None,
     )
     return settings, log

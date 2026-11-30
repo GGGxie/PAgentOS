@@ -65,6 +65,45 @@ def check_api_url(url: str) -> str:
     return value.rstrip("/")
 
 
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+MODEL_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}")
+
+
+def check_gateway_url(url: str) -> str:
+    """A model gateway address. HTTPS is required unless the host is loopback: the key travels with every request."""
+    value = check_api_url(url)
+    if any(c in value for c in '"\\') or any(c.isspace() or ord(c) < 32 for c in value):
+        raise ConfigError(f"invalid gateway URL {url!r}: quotes, backslashes and whitespace are not allowed")
+    parts = urlsplit(value)
+    if parts.scheme != "https" and parts.hostname not in LOOPBACK_HOSTS:
+        raise ConfigError(f"gateway URL {url!r} must use https (plain http is accepted only for loopback hosts)")
+    return value
+
+
+def check_model_id(model: str) -> str:
+    value = model.strip()
+    if not MODEL_ID_RE.fullmatch(value):
+        raise ConfigError(f"invalid model id {model!r}")
+    return value
+
+
+def read_key_file(path: str | Path) -> str:
+    """Read a credential from a file only its owner can read. The value is never logged."""
+    file = Path(path).expanduser()
+    try:
+        st = file.stat()
+    except OSError as exc:
+        raise ConfigError(f"cannot read key file {file}: {exc.strerror}") from None
+    if not file.is_file():
+        raise ConfigError(f"key file {file} is not a regular file")
+    if st.st_mode & 0o077:
+        raise ConfigError(f"key file {file} is readable by other users (mode {st.st_mode & 0o777:o}); run: chmod 600 {file}")
+    value = file.read_text(encoding="utf-8").strip()
+    if not value or any(c.isspace() for c in value):
+        raise ConfigError(f"key file {file} must contain only the key, on one line")
+    return value
+
+
 @dataclass(frozen=True)
 class Source:
     name: str
@@ -152,6 +191,10 @@ class Settings:
     repo_path: str | None = None
     worktree_root: str | None = None
     codex_bin: str | None = None
+    # OpenAI-compatible gateway (Responses API) the Codex Engineer uses instead
+    # of a ChatGPT login. Its key is a Paperclip secret, never stored here.
+    codex_base_url: str | None = None
+    codex_model: str | None = None
     # Where the values came from; not stored in the file.
     source: str = DEFAULT_SOURCE
     env_file: Path | None = None
@@ -169,6 +212,8 @@ class Settings:
         "PAGENT_REPO_PATH": "repo_path",
         "PAGENT_WORKTREE_ROOT": "worktree_root",
         "PAGENT_CODEX_BIN": "codex_bin",
+        "PAGENT_CODEX_BASE_URL": "codex_base_url",
+        "PAGENT_CODEX_MODEL": "codex_model",
     }
 
     @classmethod

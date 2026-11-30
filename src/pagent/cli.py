@@ -25,9 +25,12 @@ from .config import (
     Settings,
     Source,
     check_api_url,
+    check_gateway_url,
+    check_model_id,
     list_sources,
     parse_env_file,
     project_root,
+    read_key_file,
     resolve_source,
     validate_source_name,
     write_env_file,
@@ -86,6 +89,20 @@ def _board_key(mode: str | None, settings: Settings, source: Source, checker: An
     return settings.board_api_key
 
 
+def _codex_gateway(args: argparse.Namespace, settings: Settings) -> Any:
+    """Gateway for the Codex Engineer from flags or the source file; None keeps Codex's own login."""
+    from .bootstrap import CodexGateway
+
+    base_url = args.codex_base_url or settings.codex_base_url
+    model = args.codex_model or settings.codex_model
+    if not (base_url or model or args.codex_api_key_file):
+        return None
+    if not (base_url and model):
+        raise ConfigError("the Codex gateway needs both --codex-base-url and --codex-model")
+    api_key = read_key_file(args.codex_api_key_file) if args.codex_api_key_file else None
+    return CodexGateway(check_gateway_url(base_url), check_model_id(model), api_key)
+
+
 def cmd_bootstrap(args: argparse.Namespace, _settings: Settings | None) -> int:
     from .bootstrap import agent_readiness, bootstrap
     from .gitutil import current_branch, is_work_tree
@@ -121,6 +138,7 @@ def cmd_bootstrap(args: argparse.Namespace, _settings: Settings | None) -> int:
     if not (os.path.isfile(codex_bin) and os.access(codex_bin, os.X_OK)):
         raise ConfigError(f"codex binary not found or link broken: {codex_bin} (run scripts/paperclip.sh link-codex)")
     worktrees = Path(settings.worktree_root or source.default_worktree_root()).resolve()
+    gateway = _codex_gateway(args, settings)
 
     def check_key(key: str) -> str | None:
         try:
@@ -147,6 +165,7 @@ def cmd_bootstrap(args: argparse.Namespace, _settings: Settings | None) -> int:
             new, log = bootstrap(
                 board, root=root, repo_path=repo, codex_bin=codex_bin, worktree_root=worktrees,
                 existing=settings, key_checker=check_key, board_key_checker=check_board_key, extra_project=extra,
+                codex_gateway=gateway,
             )
         except PaperclipError as exc:
             if exc.status in (401, 403):
@@ -344,6 +363,10 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--repo", help="local git repository bound to --project")
     b.add_argument("--base-ref", help="branch worktrees start from (default: the repository's current branch)")
     b.add_argument("--codex-bin", help="absolute path of the codex binary")
+    b.add_argument("--codex-base-url", help="OpenAI-compatible model gateway (Responses API) for Codex instead of a ChatGPT login; saved in the source")
+    b.add_argument("--codex-model", help="model id served by that gateway; saved in the source")
+    b.add_argument("--codex-api-key-file", metavar="FILE",
+                   help="file (mode 600) with the gateway key; stored as a Paperclip secret, needed once and to rotate")
     b.set_defaults(func=cmd_bootstrap, needs_settings=False)
 
     sp = sub.add_parser("source", help="list or import Paperclip sources (one source = one Paperclip instance)")

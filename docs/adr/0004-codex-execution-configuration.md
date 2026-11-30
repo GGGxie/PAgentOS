@@ -43,7 +43,7 @@ Paperclip `codex_local` 在 macOS 上的默认行为与 MVP 要求冲突：新�
 
 ## 已知限制
 
-- 订阅模式没有美元成本，只有 token。
+- 订阅模式没有美元成本，只有 token；使用网关时费用由网关计量，Paperclip 同样只记录 token。
 - Codex 版本跟随 Paperclip 依赖（当前 0.160.0），升级 Paperclip 时一并变化，需要重新验证（见修订记录）。
 - macOS seatbelt 沙箱允许读取用户主目录的大部分文件，只限制写入。
 - 沙箱内网络开启（Codex 需要访问 Paperclip API 和 OpenAI）。
@@ -60,3 +60,10 @@ Paperclip `codex_local` 在 macOS 上的默认行为与 MVP 要求冲突：新�
   - alpha 版本号无法被 Paperclip 的版本检查解析；
   - 0.160.0 是 Paperclip 自身固定和测试的版本，安装可重复。
   已实测 0.160.0 的 `codex sandbox` 行为一致（写入限于工作区、禁网、退出码透传）。`scripts/paperclip.sh run` 启动时检查链接，失效时自动重新链接；`CODEX_BIN` 仍可覆盖。
+- 2026-11-30（[#33](https://github.com/GGGxie/PAgentOS/issues/33)）：用户决定按公司资源部署（[#15](https://github.com/GGGxie/PAgentOS/issues/15)），Codex Engineer 改用公司提供的 LLM 网关（OpenAI 兼容，Responses API），不再登录个人 ChatGPT。runner、引擎、沙箱设置不变；不配置网关时仍按上文使用 ChatGPT 登录。
+  - 配置方式：`pagent bootstrap --codex-base-url URL --codex-model MODEL --codex-api-key-file FILE`。key 存为 Paperclip 公司 secret（`local_encrypted`），agent 的 `OPENAI_API_KEY` 用 `secret_ref` 引用。provider 用 `extraArgs` 定义：`-c model_provider="pagent_gateway"`，以及 `-c model_providers.pagent_gateway.{base_url, env_key="OPENAI_API_KEY", wire_api="responses"}`。
+  - 不用 Paperclip 原生的 AI connection（zhongtai 上的参考 agent 用的是它）。对 codex_local，只要工作目录或任何上级目录有带认证设置的 `.codex/config.toml`，Paperclip 就拒绝 managed AI connection。本机 PAgentOS 位于用户主目录下，`~/.codex/config.toml` 里有网关 token，实测环境检查返回 422（`ai_connection_incompatible`）。managed AI connection 也不能与 `-c` 覆盖同时使用。zhongtai 上的 Paperclip 运行在容器里，上级目录没有这个文件。
+  - 不用 `OPENAI_BASE_URL`：Codex 0.160.0 不读取它，实测请求仍发往 api.openai.com。
+  - 不用 `PAPERCLIP_CODEX_PROVIDERS`：它只作用于运行，harness 的 hello 探针不读取，agent 会一直处于暂停状态。
+  - 写 `OPENAI_API_KEY` 而不是自定义变量名：没有这个变量（也没有 ChatGPT 登录）时，Paperclip 拒绝启动 Codex。
+  - 实测（本地 Paperclip 2026.1117.0 实例 + 假网关）：harness 探针把请求发到配置的地址，带着 secret 里的 key；轮换后带的是新 key；API 返回和源文件里都没有 key。用全新 `CODEX_HOME` 在主目录下的仓库中运行 Codex，不会加载 `~/.codex/config.toml` 里的 MCP 服务器。

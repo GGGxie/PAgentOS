@@ -15,7 +15,7 @@
 ## Assumptions
 
 1. 单用户、单台 macOS；Paperclip 使用 `local_trusted` 模式，只监听回环地址。
-2. Codex 使用用户自己的 ChatGPT 订阅登录（独立 `CODEX_HOME`）；Hermes 使用用户现有模型配置。
+2. 按公司资源部署（用户决定，2026-11-30）：Codex 通过公司提供的 LLM 网关调用模型，key 存为 Paperclip secret（[#33](https://github.com/GGGxie/PAgentOS/issues/33)）；Hermes 使用用户现有的模型配置（公司模型网关）。
 3. 测试仓库是项目生成的独立本地仓库，没有远端。
 4. 执行 Agent 是"可能出错但不恶意"的；对抗性隔离属于 Phase 2。
 5. 用户已授权在 Phase 1 范围内直接实现，只有重要架构冲突、安全风险或不可逆操作才需要确认。
@@ -113,6 +113,6 @@ def idempotency_key(project_id: str, title: str, spec: AcceptanceSpec) -> str:
 
 ## Open Questions
 
-1. Hermes 当前模型提供方 `custom:oneapi` 是个人资源还是公司资源？MVP 会消耗它。（[#15](https://github.com/GGGxie/PAgentOS/issues/15)）
+1. （已确认）`custom:oneapi` 是公司资源，整套按公司资源部署（[#15](https://github.com/GGGxie/PAgentOS/issues/15)）。
 2. 是否同意创建 Hermes profile `pagentos`（`--clone`，会复制 default profile 的 `.env`、记忆和技能）用于 MVP，而不改动 default profile？（[#14](https://github.com/GGGxie/PAgentOS/issues/14)）
-3. 是否同意为 Paperclip 单独登录一次 Codex（`CODEX_HOME=.runtime/codex-home`）？（[#13](https://github.com/GGGxie/PAgentOS/issues/13)）
+3. （已替代）Codex 改用公司网关，不再单独登录 ChatGPT；需要用户提供网关 key 文件（[#33](https://github.com/GGGxie/PAgentOS/issues/33)，取代 [#13](https://github.com/GGGxie/PAgentOS/issues/13)）。

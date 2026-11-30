@@ -26,24 +26,43 @@
 # 3. pagent
 uv sync
 
-# 4. 链接 Codex 并为 Paperclip 单独登录（浏览器 OAuth；或加 --device-auth）
+# 4. 链接 Paperclip 依赖中固定版本的 Codex（模型来源见下文"Codex 的模型来源"）
 ./scripts/paperclip.sh link-codex
-./scripts/paperclip.sh codex-login
 
 # 5. 启动 Paperclip（首次会自动 onboard 为 local_trusted）
 ./scripts/paperclip.sh start        # 后台；或 ./scripts/paperclip.sh run 前台
 ./scripts/paperclip.sh status
 
-# 6. 测试仓库 + Paperclip 业务对象（可重复执行）
+# 6. 测试仓库 + Paperclip 业务对象（可重复执行）；Codex 走公司网关
 ./scripts/make-sample-repo.sh
-bin/pagent bootstrap
+bin/pagent bootstrap --codex-base-url https://<网关>/v1 --codex-model <模型> --codex-api-key-file <key 文件>
 
 # 7. Hermes profile（先看 dry run，确认后再 --apply）
 integrations/hermes/setup-profile.sh
 integrations/hermes/setup-profile.sh --apply
 ```
 
-`bin/pagent bootstrap` 会创建或收敛：公司 `Personal Agent OS`、目标、默认项目 `sample-app`（工作区 + git worktree 策略）、代理 `Hermes`/`Codex Engineer`/`Acceptance Verifier`、两个 API key，并写入 `.runtime/pagent.env`（权限 600）。如果 Codex 在登录前已被 Paperclip 验证失败，重新运行 bootstrap 会触发一次重新验证。
+`bin/pagent bootstrap` 会创建或收敛：公司 `Personal Agent OS`、目标、默认项目 `sample-app`（工作区 + git worktree 策略）、代理 `Hermes`/`Codex Engineer`/`Acceptance Verifier`、两个 API key，并写入 `.runtime/pagent.env`（权限 600）。Codex 代理之前没通过 Paperclip 的检查时，重新运行 bootstrap 会触发一次重新检查；输出的 `agents` 是检查结果。
+
+### Codex 的模型来源
+
+这套部署按公司资源配置（见 [security.md](security.md)"资源归属"），Codex Engineer 通过公司提供的 LLM 网关调用模型。网关需要 OpenAI 兼容，并支持 Responses API：
+
+```bash
+mkdir -p ~/.config/pagentos && chmod 700 ~/.config/pagentos
+# 把网关 key 单独写进这个文件（只有 key 一行），不要粘贴到聊天或命令行参数里
+chmod 600 ~/.config/pagentos/codex-gateway.key
+bin/pagent bootstrap --codex-base-url https://<网关>/v1 --codex-model <模型> \
+  --codex-api-key-file ~/.config/pagentos/codex-gateway.key
+```
+
+- 网关地址和模型写入源文件（`PAGENT_CODEX_BASE_URL`、`PAGENT_CODEX_MODEL`），之后运行 bootstrap 可以不带这些参数。
+- key 存为 Paperclip 公司 secret `pagent-codex-gateway-key`，Codex Engineer 通过 secret 引用读取。源文件和命令输出里都没有 key。key 文件只在首次运行和轮换时需要，导入后可以删除。
+- 轮换：把新 key 写进文件，带 `--codex-api-key-file` 再运行一次 bootstrap。
+- 网关地址必须是 HTTPS（回环地址除外）；key 文件可被其他用户读取时，bootstrap 会拒绝执行。
+- 不配置网关时，Codex 使用自己的登录：先运行 `./scripts/paperclip.sh codex-login`（独立的 `CODEX_HOME`，ChatGPT 认证），再运行 `bin/pagent bootstrap`。这只适用于个人部署。
+
+配置方式与取舍见 [ADR-0004](adr/0004-codex-execution-configuration.md) 的修订记录。
 
 ### 接入更多仓库
 
@@ -59,7 +78,7 @@ bin/pagent info                                                               # 
 
 ## 连接其他 Paperclip 实例（源）
 
-**只连接资源归属相同的实例。** 公司与个人的模型资源必须严格隔离（[#15](https://github.com/GGGxie/PAgentOS/issues/15)）。任务描述、diff 和运行日志会在 Hermes、pagent 和 Paperclip 之间传递，而这套 PAgentOS 使用个人的 Codex 订阅，所以它的源只能是个人机器上的 Paperclip。不要把公司机器（例如 zhongtai）上的 Paperclip 导入为源；是否为公司资源另建一套，见 [#32](https://github.com/GGGxie/PAgentOS/issues/32)。pagent 没有技术手段阻止这种导入，这条规则靠人工遵守。
+**只连接资源归属相同的实例。** 公司与个人的模型资源必须严格隔离（[#15](https://github.com/GGGxie/PAgentOS/issues/15)）。任务描述、diff 和运行日志会在 Hermes、pagent 和 Paperclip 之间传递。这套 PAgentOS 按公司资源部署，它的源只能是公司资源上的 Paperclip，例如 zhongtai（[#32](https://github.com/GGGxie/PAgentOS/issues/32)）；不要接入个人机器上的实例。pagent 不检查源的归属，这条规则靠人工遵守。
 
 一个**源**是一个 Paperclip 实例，加上 bootstrap 在其中创建的公司、项目、代理 ID 和 key。每个源一个文件（权限 600）：
 
@@ -187,7 +206,7 @@ Paperclip 每小时自动备份数据库（纯 SQL，gzip），保留 30 天，�
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| `Cannot assign work to a paused agent` | Codex 代理未通过 Paperclip 的 harness 检查（通常是未登录） | `./scripts/paperclip.sh codex-login`，然后 `bin/pagent bootstrap` |
+| `Cannot assign work to a paused agent` | Codex 代理未通过 Paperclip 的 harness 检查：网关地址、模型或 key 不对；不用网关时是未登录 | 看 bootstrap 输出中 Codex Engineer 的 `lifecycleError`；改正后重新运行 bootstrap（换 key 时带 `--codex-api-key-file`）；不用网关时先 `./scripts/paperclip.sh codex-login` |
 | `doctor` 报 Node 版本错误 | 没有使用项目内 Node | 通过 `scripts/paperclip.sh` 启动 |
 | 验收器或 bootstrap 报 `codex link is broken` / `codex binary not found` | `.runtime/bin/codex` 链接失效，或 Paperclip 依赖未安装 | `./scripts/paperclip.sh ensure-codex`（`run` 启动时也会自动修复） |
 | `Cross-issue writes need a run` | 代理 key 在心跳运行外修改任务 | 预期行为；`pagent cancel` 使用 board key |

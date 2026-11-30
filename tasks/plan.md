@@ -42,7 +42,7 @@ T2 pagent 骨架 + 客户端 ─────┤               ├─ T6 report/s
 | T5 | verifier | [#10](https://github.com/GGGxie/PAgentOS/issues/10) |
 | T6 | report / status / list / cancel / info | [#11](https://github.com/GGGxie/PAgentOS/issues/11) |
 | 检查点 A/B | 单元测试与流水线模拟验证 | [#12](https://github.com/GGGxie/PAgentOS/issues/12) |
-| 阻塞项 | Codex 登录、Hermes profile、模型资源归属（需要用户） | [#13](https://github.com/GGGxie/PAgentOS/issues/13)、[#14](https://github.com/GGGxie/PAgentOS/issues/14)、[#15](https://github.com/GGGxie/PAgentOS/issues/15) |
+| 阻塞项 | Codex 模型来源（公司网关 key）、Hermes profile（需要用户）；模型资源归属已确认为公司资源 | [#33](https://github.com/GGGxie/PAgentOS/issues/33)（取代 [#13](https://github.com/GGGxie/PAgentOS/issues/13)）、[#14](https://github.com/GGGxie/PAgentOS/issues/14)、[#15](https://github.com/GGGxie/PAgentOS/issues/15) |
 | T7 | Hermes Skill 与 profile | [#16](https://github.com/GGGxie/PAgentOS/issues/16) |
 | T8 | 真实端到端验证（检查点 C） | [#17](https://github.com/GGGxie/PAgentOS/issues/17) |
 | T9 | 结果归档与文档收尾 | [#18](https://github.com/GGGxie/PAgentOS/issues/18) |

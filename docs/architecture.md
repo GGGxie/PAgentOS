@@ -29,7 +29,7 @@ Paperclip（控制平面，唯一任务事实源）
         在同一 worktree 中运行验收命令，写入证据，提交评审决定
 ```
 
-Phase 1 不部署 LiteLLM、Langfuse、OpenTelemetry。Codex 使用原生 ChatGPT 登录，Hermes 使用用户已有的模型配置。
+Phase 1 不部署 LiteLLM、Langfuse、OpenTelemetry。Codex 通过公司提供的 LLM 网关调用模型（key 是 Paperclip secret，见 ADR-0004 修订记录），Hermes 使用用户已有的模型配置。
 
 ## 2. 主流程
 
