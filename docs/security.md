@@ -13,6 +13,14 @@
 
 Phase 1 的威胁模型是"Agent 会犯错、会被误导，但不是有意对抗"。对抗性隔离在 Phase 2。
 
+## 资源归属
+
+公司与个人的模型资源必须严格隔离（[#15](https://github.com/GGGxie/PAgentOS/issues/15)）。一套 PAgentOS 部署（Hermes profile、Codex 登录、pagent 的源）只使用同一种归属的资源，因为任务描述、diff 和运行日志会在这些组件之间传递。
+
+- 当前部署是个人的：Codex 使用个人 ChatGPT 订阅；Hermes 模型 `custom:oneapi` 的归属待 [#15](https://github.com/GGGxie/PAgentOS/issues/15) 确认。
+- zhongtai 是公司机器，它上面的 Paperclip 不导入为这套部署的源（[#32](https://github.com/GGGxie/PAgentOS/issues/32)）。
+- pagent 不会阻止导入公司实例，这条规则目前靠人工遵守。
+
 ## 凭证
 
 | 凭证 | 位置 | 使用者 | 说明 |

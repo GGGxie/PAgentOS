@@ -3,7 +3,7 @@
 #
 #   integrations/hermes/setup-profile.sh                        # 只打印将要执行的操作（dry run）
 #   integrations/hermes/setup-profile.sh --apply                # 执行
-#   integrations/hermes/setup-profile.sh --source zhongtai ...  # 同时让该 profile 默认使用 pagent 源 zhongtai
+#   integrations/hermes/setup-profile.sh --source devbox ...    # 同时让该 profile 默认使用 pagent 源 devbox
 #
 # 执行内容（全部幂等）：
 #   1. hermes profile create <name> --clone --no-alias

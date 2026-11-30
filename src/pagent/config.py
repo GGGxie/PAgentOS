@@ -25,8 +25,8 @@ from urllib.parse import urlsplit
 
 DEFAULT_API_URL = "http://127.0.0.1:3100"
 DEFAULT_SOURCE = "default"
-# Lowercase only: macOS file systems are case-insensitive, so `Zhongtai` and
-# `zhongtai` would silently share one file.
+# Lowercase only: macOS file systems are case-insensitive, so `Devbox` and
+# `devbox` would silently share one file.
 SOURCE_NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 
 

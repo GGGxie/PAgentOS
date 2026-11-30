@@ -45,10 +45,10 @@ bin/pagent list
 bin/pagent report PER-7 --diff
 bin/pagent cancel PER-8 --reason "需求变更"
 bin/pagent source list                                              # 已配置的 Paperclip 实例（源）
-bin/pagent --source zhongtai list                                   # 在另一个实例上操作
+bin/pagent --source devbox list                                     # 在另一个实例上操作
 ```
 
-连接其他机器上的 Paperclip（例如通过 SSH 隧道访问开发机）见 [docs/deployment.md](docs/deployment.md#连接其他-paperclip-实例源)。
+连接其他机器上的 Paperclip（例如通过 SSH 隧道访问另一台个人机器）见 [docs/deployment.md](docs/deployment.md#连接其他-paperclip-实例源)。只连接资源归属相同的实例，公司机器上的 Paperclip 不接入这套个人部署。
 
 ## 文档
 

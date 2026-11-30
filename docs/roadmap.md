@@ -23,7 +23,7 @@
 - Hermes cron 定时汇报已委派任务（改动 default profile，需确认）：[#23](https://github.com/GGGxie/PAgentOS/issues/23)。
 - 在 default profile 关闭 Kanban dispatcher：[#24](https://github.com/GGGxie/PAgentOS/issues/24)。
 - 已完成：多项目接入 [#20](https://github.com/GGGxie/PAgentOS/issues/20)、固定版本 Codex [#26](https://github.com/GGGxie/PAgentOS/issues/26)、代码精简 [#25](https://github.com/GGGxie/PAgentOS/issues/25)、备份命令与恢复演练（[#22](https://github.com/GGGxie/PAgentOS/issues/22) 的一部分）、可配置的 Paperclip 源（多实例）[#31](https://github.com/GGGxie/PAgentOS/issues/31)。
-- 等待用户决定：开机自启 [#21](https://github.com/GGGxie/PAgentOS/issues/21)、异地备份目录 [#22](https://github.com/GGGxie/PAgentOS/issues/22)、接入 zhongtai 的 authenticated 实例与本机端口冲突 [#32](https://github.com/GGGxie/PAgentOS/issues/32)。
+- 等待用户决定：开机自启 [#21](https://github.com/GGGxie/PAgentOS/issues/21)、异地备份目录 [#22](https://github.com/GGGxie/PAgentOS/issues/22)、zhongtai（公司机器）是否另建公司资源的部署、本机 3100 端口被转发占用 [#32](https://github.com/GGGxie/PAgentOS/issues/32)。
 
 ## Phase 2：异构 Agent 与模型资源
 

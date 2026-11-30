@@ -59,6 +59,8 @@ bin/pagent info                                                               # 
 
 ## 连接其他 Paperclip 实例（源）
 
+**只连接资源归属相同的实例。** 公司与个人的模型资源必须严格隔离（[#15](https://github.com/GGGxie/PAgentOS/issues/15)）。任务描述、diff 和运行日志会在 Hermes、pagent 和 Paperclip 之间传递，而这套 PAgentOS 使用个人的 Codex 订阅，所以它的源只能是个人机器上的 Paperclip。不要把公司机器（例如 zhongtai）上的 Paperclip 导入为源；是否为公司资源另建一套，见 [#32](https://github.com/GGGxie/PAgentOS/issues/32)。pagent 没有技术手段阻止这种导入，这条规则靠人工遵守。
+
 一个**源**是一个 Paperclip 实例，加上 bootstrap 在其中创建的公司、项目、代理 ID 和 key。每个源一个文件（权限 600）：
 
 | 源 | 文件 |
@@ -73,15 +75,15 @@ bin/pagent info                                                               # 
 
 ```bash
 bin/pagent source list                  # 每个源的地址、是否可达、版本、部署模式、key 是否被接受、公司
-bin/pagent --source zhongtai info
-PAGENT_SOURCE=zhongtai bin/pagent list
+bin/pagent --source devbox info
+PAGENT_SOURCE=devbox bin/pagent list
 ```
 
-### 远程实例（例：开发机 zhongtai 的 3101 端口）
+### 远程实例（例：另一台个人机器 devbox 的 3101 端口）
 
 代理在 Paperclip 所在的机器上执行。bootstrap 写进代理配置的 codex 路径、验收器命令、仓库和 worktree 路径都是那台机器上的路径，所以 **bootstrap 必须在 Paperclip 主机上运行**，本机只导入它生成的文件。
 
-1. 在 zhongtai 上按上文安装 PAgentOS（Paperclip 已在运行时跳过启动），然后 bootstrap：
+1. 在 devbox 上按上文安装 PAgentOS（Paperclip 已在运行时跳过启动），然后 bootstrap：
 
    ```bash
    ./scripts/make-sample-repo.sh
@@ -97,21 +99,21 @@ PAGENT_SOURCE=zhongtai bin/pagent list
 2. 在本机打开隧道，或使用 IDE 的端口转发：
 
    ```bash
-   ssh -N -L 3101:127.0.0.1:3101 zhongtai
+   ssh -N -L 3101:127.0.0.1:3101 devbox
    ```
 
 3. 复制配置并导入。临时文件里有 key，导入后删除：
 
    ```bash
-   scp zhongtai:<PAgentOS 路径>/.runtime/pagent.env /tmp/zhongtai.env
-   bin/pagent source add zhongtai --url http://127.0.0.1:3101 --from /tmp/zhongtai.env
-   rm /tmp/zhongtai.env
-   bin/pagent source list                # zhongtai 应为 reachable: true、auth: ok
+   scp devbox:<PAgentOS 路径>/.runtime/pagent.env /tmp/devbox.env
+   bin/pagent source add devbox --url http://127.0.0.1:3101 --from /tmp/devbox.env
+   rm /tmp/devbox.env
+   bin/pagent source list                # devbox 应为 reachable: true、auth: ok
    ```
 
    `--url` 是本机访问该实例的地址，替换文件中主机自己的地址。只导入 pagent 的配置项，其余忽略；同名源已存在时需要 `--force` 才覆盖。
 
-4. 让 Hermes 默认使用这个源：`integrations/hermes/setup-profile.sh --source zhongtai --apply`（在 profile 的 `.env` 中写入 `PAGENT_SOURCE`）。
+4. 让 Hermes 默认使用这个源：`integrations/hermes/setup-profile.sh --source devbox --apply`（在 profile 的 `.env` 中写入 `PAGENT_SOURCE`）。
 
 限制：
 
@@ -131,7 +133,7 @@ bin/pagent --source second bootstrap --url http://127.0.0.1:3110
 
 ### 源地址被其他服务占用
 
-Paperclip 发现端口被占用时会改用下一个空闲端口，源文件里的地址不会跟着变。实测：IDE 把 zhongtai 的 Paperclip 转发到本机 3100 后，本机实例启动在 3102，`default` 源的 3100 指向了 zhongtai。这时：
+Paperclip 发现端口被占用时会改用下一个空闲端口，源文件里的地址不会跟着变。实测：IDE 把 zhongtai（公司机器）的 Paperclip 转发到本机 3100 后，本机实例启动在 3102，`default` 源的 3100 指向了 zhongtai。本机 Paperclip 停止时也一样：只要转发还占着 3100，`default` 源上的命令就会把本机实例的 key 发到 zhongtai。使用 pagent 前先把这类转发改到其他本机端口。源地址指向别的实例时：
 
 - 普通命令因为 key 不被接受而失败（HTTP 401），输出提示检查 `pagent source list`；
 - bootstrap 发现源记录的公司在目标实例上不存在，在任何写操作之前停止。
