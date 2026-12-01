@@ -145,6 +145,12 @@ def test_board_login_saves_the_approved_key_without_printing_it(home, capsys, mo
     assert cli.main(["board-login"]) == 0  # the saved key is still valid: nothing to do
     assert json.loads(capsys.readouterr().out)["changed"] is False
 
+    # the same instance at another address (a new port): the address is saved, the key kept
+    assert cli.main(["board-login", "--url", "http://pc.test:3200"]) == 0
+    assert json.loads(capsys.readouterr().out)["changed"] is False
+    saved = parse_env_file(env_file)
+    assert saved["PAPERCLIP_API_URL"] == "http://pc.test:3200" and saved["PAGENTOS_BOARD_API_KEY"] == NEW_BOARD_KEY
+
 
 def test_board_login_needs_a_claimed_instance(capsys, monkeypatch):
     transport, calls = board_login_api(bootstrap_status="bootstrap_pending")

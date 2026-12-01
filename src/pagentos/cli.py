@@ -295,6 +295,7 @@ def cmd_board_login(args: argparse.Namespace) -> int:
             raise ConfigError(f"Paperclip at {settings.api_url} has no instance admin yet: open it in a browser, sign up and "
                               "claim the instance as first admin, then run board-login again")
         if settings.board_api_key and _instance_admin(settings.api_url, settings.board_api_key):
+            write_env_file(env_file, settings.as_env())  # --url is saved in this case too
             return _emit({"ok": True, "changed": False, "env_file": str(env_file),
                           "message": "the saved board API key is valid and belongs to an instance admin"})
         challenge = anonymous.post("/cli-auth/challenges", {
