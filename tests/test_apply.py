@@ -165,12 +165,33 @@ def test_a_missing_repository_stops_apply_before_any_write(fake, state, data_dir
     assert fake.writes == []
 
 
-def test_a_project_bound_to_another_repository_is_not_rebound(fake, state, data_dir):
+def test_a_project_bound_to_another_existing_repository_is_not_rebound(fake, state, data_dir, tmp_path):
     run(fake, state, data_dir)
     (project,) = fake.projects.values()
-    fake.workspaces[project["id"]][0]["cwd"] = "/old/machine/repos/sample-app"
-    with pytest.raises(ConfigError, match="bound to /old/machine/repos/sample-app"):
+    other = tmp_path / "other-checkout"
+    other.mkdir()
+    fake.workspaces[project["id"]][0]["cwd"] = str(other)
+    with pytest.raises(ConfigError, match=f"bound to {other}"):
         run(fake, state, data_dir)
+
+
+def test_after_a_migration_a_project_bound_to_a_missing_path_is_rebound(fake, state, data_dir):
+    run(fake, state, data_dir)
+    (project,) = fake.projects.values()
+    fake.workspaces[project["id"]][0]["cwd"] = "/home/old-user/pagentos-data/repos/sample-app"
+    result = run(fake, state, data_dir)
+    assert fake.workspaces[project["id"]][0]["cwd"] == str(data_dir / "repos" / "sample-app")
+    assert result.changes == [f"rebound project sample-app from /home/old-user/pagentos-data/repos/sample-app to "
+                              f"{data_dir / 'repos' / 'sample-app'} (the old path does not exist here)"]
+
+
+def test_instructions_reported_as_external_are_switched_back_to_managed(fake, state, data_dir):
+    run(fake, state, data_dir)
+    qa = fake.agent_named("QA Reviewer")
+    qa["adapterConfig"]["instructionsBundleMode"] = "external"  # what a moved instance directory looks like
+    result = run(fake, state, data_dir)
+    assert qa["adapterConfig"]["instructionsBundleMode"] == "managed"
+    assert result.changes == ["switched the instructions of QA Reviewer back to managed mode (were external)"]
 
 
 def test_agent_ids_survive_a_rename_in_paperclip(fake, state, data_dir):

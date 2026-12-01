@@ -142,6 +142,11 @@ class FakePaperclip:
             self.harness_checks.append(m.group(1))
             return httpx.Response(200, json={})
 
+        if m := re.fullmatch(r"/agents/([^/]+)/instructions-bundle", path):
+            row = self.agents[m.group(1)]
+            row["adapterConfig"]["instructionsBundleMode"] = body["mode"]
+            return httpx.Response(200, json={"mode": body["mode"]})
+
         if m := re.fullmatch(r"/agents/([^/]+)/instructions-bundle/file", path):
             agent_id = m.group(1)
             current = self.instructions[agent_id]
@@ -174,14 +179,19 @@ class FakePaperclip:
                 row = {"id": project_id, "companyId": m.group(1), "archivedAt": None,
                        **{k: v for k, v in body.items() if k != "workspace"}}
                 self.projects[project_id] = row
-                self.workspaces[project_id] = [body["workspace"]] if body.get("workspace") else []
+                self.workspaces[project_id] = [{"id": self._id("ws"), **body["workspace"]}] if body.get("workspace") else []
                 return httpx.Response(201, json=row)
             return httpx.Response(200, json=[p for p in self.projects.values() if p["companyId"] == m.group(1)])
         if m := re.fullmatch(r"/projects/([^/]+)/workspaces", path):
             if method == "POST":
-                self.workspaces[m.group(1)].append(body)
-                return httpx.Response(201, json=body)
+                row = {"id": self._id("ws"), **body}
+                self.workspaces[m.group(1)].append(row)
+                return httpx.Response(201, json=row)
             return httpx.Response(200, json=self.workspaces[m.group(1)])
+        if m := re.fullmatch(r"/projects/([^/]+)/workspaces/([^/]+)", path):
+            row = next(w for w in self.workspaces[m.group(1)] if w["id"] == m.group(2))
+            row.update(body)
+            return httpx.Response(200, json=row)
         if m := re.fullmatch(r"/projects/([^/]+)", path):
             self.projects[m.group(1)].update(body)
             return httpx.Response(200, json=self.projects[m.group(1)])

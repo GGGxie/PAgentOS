@@ -149,14 +149,10 @@ def _adapter_differs(current: dict[str, Any], desired: dict[str, Any]) -> bool:
 
 
 def _replacement(current: dict[str, Any], desired: dict[str, Any]) -> dict[str, Any]:
-    """The full adapter configuration to store: the desired one plus what Paperclip manages itself. A redacted
-    value sent back (CODEX_HOME) is restored by Paperclip from the stored configuration."""
-    config = {**desired, **{k: current[k] for k in SERVER_ADAPTER_KEYS if k in current}}
-    if "env" in desired:
-        cur_env = current.get("env") or {}
-        kept = {k: cur_env[k] for k in SERVER_ENV_KEYS if k in cur_env and k not in desired["env"]}
-        config["env"] = {**desired["env"], **kept}
-    return config
+    """The full adapter configuration to store: the desired one plus the instruction-bundle keys Paperclip
+    manages. CODEX_HOME is left out: Paperclip sets it again for the current instance directory, which
+    differs after a migration (the stored value is redacted, so apply cannot check it)."""
+    return {**desired, **{k: current[k] for k in SERVER_ADAPTER_KEYS if k in current}}
 
 
 def _find_agent(rows: list[dict[str, Any]], spec: AgentSpec) -> dict[str, Any] | None:
@@ -214,8 +210,11 @@ def ensure_instructions(board: PaperclipClient, row: dict[str, Any], spec: Agent
                         log: list[str], drift: list[dict[str, str]]) -> None:
     mode = (row.get("adapterConfig") or {}).get("instructionsBundleMode")
     if mode != "managed":
-        raise ConfigError(f"agent {spec.file.name} has instructions in {mode or 'legacy'} mode; switch it back to "
-                          "managed instructions in Paperclip so apply can write AGENTS.md")
+        # Paperclip reports a managed bundle as external once its root is not under this instance directory,
+        # which is what a restored backup from another path looks like. The content lives in Paperclip's
+        # revision store and comes back with the managed mode.
+        board.patch(f"/agents/{row['id']}/instructions-bundle", {"mode": "managed"})
+        log.append(f"switched the instructions of {spec.file.name} back to managed mode (were {mode or 'legacy'})")
     wanted = render_instructions(spec.instructions, agent_ids)
     wanted_hash = sha256(wanted)
     current = board.get(f"/agents/{row['id']}/instructions-bundle/file", params={"path": ENTRY_FILE})
@@ -275,11 +274,16 @@ def ensure_project(board: PaperclipClient, company_id: str, project: ProjectSpec
         })
         log.append(f"created project {project.name} {row['id']} ({repo_path}, base {base_ref})")
         return row
-    bound = [w.get("cwd") for w in items(board.get(f"/projects/{row['id']}/workspaces")) if w.get("cwd")]
-    if bound and str(repo_path) not in bound:
-        raise ConfigError(f"project {project.name} is bound to {', '.join(bound)}, not {repo_path}. A restored backup from "
-                          "another machine? Move the repository to the same place under the data directory, or rebind the "
-                          "project workspace in Paperclip")
+    bound = [w for w in items(board.get(f"/projects/{row['id']}/workspaces")) if w.get("cwd")]
+    paths = [w["cwd"] for w in bound]
+    if bound and str(repo_path) not in paths:
+        stale = [w for w in bound if not Path(w["cwd"]).exists()]
+        if len(bound) != 1 or not stale:
+            raise ConfigError(f"project {project.name} is bound to {', '.join(paths)}, not {repo_path}; rebind the project "
+                              "workspace in Paperclip, or point the project's repo at that path")
+        # A backup restored on a machine with another data directory: the old path does not exist here.
+        board.patch(f"/projects/{row['id']}/workspaces/{bound[0]['id']}", {"cwd": str(repo_path), "repoRef": base_ref})
+        log.append(f"rebound project {project.name} from {paths[0]} to {repo_path} (the old path does not exist here)")
     if not _contains(row.get("executionWorkspacePolicy"), policy):
         board.patch(f"/projects/{row['id']}", {"executionWorkspacePolicy": policy})
         log.append(f"updated the worktree policy of project {project.name}")
