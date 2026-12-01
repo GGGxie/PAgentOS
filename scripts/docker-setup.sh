@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 准备 deploy/docker 的 Docker Compose 部署（Linux 开发机，见 docs/adr/0007-container-deployment.md）。
+# 准备 deploy/docker 的 Docker Compose 部署（Linux 开发机，见 docs/adr/0007-container-deployment.md、ADR-0008）。
 # 不需要 sudo，不启动容器，可重复执行：
 #
 #   scripts/docker-setup.sh
 #
-# 1. uv sync：项目 .venv。容器里的验收器和模拟执行者用同一个 .venv，所以 Python 必须由 uv 管理
+# 1. uv sync：宿主机上 bin/pagentos 用的 .venv
 # 2. 数据目录（默认 ~/pagentos-data，权限 700）：codex-<版本>/ 与链接 bin/codex（Paperclip 锁定的版本，按 lockfile
 #    校验 sha512，含沙箱用的 bubblewrap）、repos/sample-app（测试仓库）、worktrees/
 # 3. deploy/docker/.env：Compose 变量（路径、uid/gid、端口，不含密钥），每次运行都重新生成
@@ -12,7 +12,7 @@
 #    更换 BETTER_AUTH_SECRET 会让所有登录失效
 #
 # 可调的变量（不设置时沿用 .env 里的值，没有再用默认值）：
-#   PAGENT_DATA_DIR            数据目录，必须在本仓库之外
+#   PAGENTOS_DATA_DIR          数据目录，必须在本仓库之外（旧版 .env 里的 PAGENT_DATA_DIR 也会沿用）
 #   PAGENTOS_PORT              端口，默认 3100（宿主机 127.0.0.1 和容器内相同）
 #   PAGENTOS_TRUSTED_ORIGINS   浏览器经端口转发用其他本地端口访问时的地址，逗号分隔，例如 http://localhost:3101
 set -euo pipefail
@@ -22,7 +22,7 @@ DOCKER_DIR="$ROOT/deploy/docker"
 COMPOSE_ENV="$DOCKER_DIR/.env"
 SECRETS="$DOCKER_DIR/paperclip.env"
 PY="$ROOT/.venv/bin/python"
-# 这些路径会写进 .env 并作为挂载路径：不允许空格、冒号、逗号、$ 等会破坏挂载定义或变量替换的字符
+# 数据目录会写进 .env 并作为挂载路径：不允许空格、冒号、逗号、$ 等会破坏挂载定义或变量替换的字符
 SAFE_PATH='^/[A-Za-z0-9._/-]+$'
 
 die() { echo "docker-setup: $*" >&2; exit 1; }
@@ -30,45 +30,37 @@ die() { echo "docker-setup: $*" >&2; exit 1; }
 saved() { if [ -f "$COMPOSE_ENV" ]; then sed -n "s/^$1=//p" "$COMPOSE_ENV" | tail -n 1; fi; }
 safe_path() { [[ "$2" =~ $SAFE_PATH ]] || die "$1 '$2' contains characters that cannot be used in a mount path"; }
 
-[ "$(uname -s)" = "Linux" ] || die "the Docker deployment is for Linux hosts: the container runs this machine's .venv and codex"
-# 测试仓库和 bootstrap 在宿主机上用 git（git init -b 需要 2.28+；CentOS 7 自带的是 1.8）
+[ "$(uname -s)" = "Linux" ] || die "the Docker deployment is for Linux hosts; on a Mac use scripts/setup.sh (host install)"
+# 测试仓库和 bin/pagentos apply 在宿主机上用 git（git init -b 需要 2.28+；CentOS 7 自带的是 1.8）
 GIT_VERSION="$(git --version | awk '{print $3}')"
 printf '2.28\n%s\n' "$GIT_VERSION" | sort -V -C || die "git $GIT_VERSION ($(command -v git)) is too old: put git 2.28+ first in PATH"
 UV="$(command -v uv || true)"
 UV="${UV:-$HOME/.local/bin/uv}"
 [ -x "$UV" ] || die "uv not found; install it first (https://docs.astral.sh/uv/getting-started/installation/)"
-safe_path "checkout" "$ROOT"
 
-# 1. pagent 的 Python 环境；容器只挂载 uv 的 Python 目录
-(cd "$ROOT" && "$UV" sync --python-preference only-managed)
-UV_PYTHON_DIR="$("$UV" python dir)"
-[ "$(readlink -f "$UV_PYTHON_DIR")" = "$UV_PYTHON_DIR" ] \
-  || die "uv's Python directory $UV_PYTHON_DIR contains a symlink; set UV_PYTHON_INSTALL_DIR to a real path and run again"
-safe_path "uv Python directory" "$UV_PYTHON_DIR"
-case "$(readlink -f "$PY")" in
-  "$UV_PYTHON_DIR"/*) ;;
-  *) die ".venv uses $(readlink -f "$PY"), not a uv-managed Python under $UV_PYTHON_DIR; move .venv away and run again" ;;
-esac
+# 1. bin/pagentos 的 Python 环境（只在宿主机上用，不挂进容器）
+(cd "$ROOT" && "$UV" sync)
 
 # 2. 数据目录
-DATA="${PAGENT_DATA_DIR:-$(saved PAGENT_DATA_DIR)}"
+DATA="${PAGENTOS_DATA_DIR:-$(saved PAGENTOS_DATA_DIR)}"
+DATA="${DATA:-$(saved PAGENT_DATA_DIR)}"
 DATA="$(readlink -m "${DATA:-$HOME/pagentos-data}")"
-safe_path "PAGENT_DATA_DIR" "$DATA"
+safe_path "PAGENTOS_DATA_DIR" "$DATA"
 case "$DATA/" in
-  "$ROOT"/*) die "PAGENT_DATA_DIR $DATA must be outside the checkout $ROOT (the container mounts the checkout read-only)" ;;
+  "$ROOT"/*) die "PAGENTOS_DATA_DIR $DATA must be outside the checkout $ROOT" ;;
 esac
 # 数据目录可写地挂进容器：不能是主目录或它的上级（会暴露 ~/.ssh 等），也不能包含本仓库
 for inner in "$(readlink -f "$HOME")" "$ROOT"; do
   case "$inner/" in
-    "$DATA"/*) die "PAGENT_DATA_DIR $DATA contains $inner; use a dedicated directory such as ~/pagentos-data" ;;
+    "$DATA"/*) die "PAGENTOS_DATA_DIR $DATA contains $inner; use a dedicated directory such as ~/pagentos-data" ;;
   esac
 done
 mkdir -p "$DATA/bin" "$DATA/repos" "$DATA/worktrees"
 DATA="$(cd "$DATA" && pwd -P)"
 chmod 700 "$DATA"
 "$PY" "$ROOT/scripts/fetch-codex.py" "$DATA"
-PAGENT_REPO_PATH="$DATA/repos/sample-app" "$ROOT/scripts/make-sample-repo.sh"
-# 挂载点：容器用空的 tmpfs 遮住 .runtime（pagent.env 里有 key）；目录必须事先存在，代码目录在容器里是只读的
+PAGENTOS_REPO_PATH="$DATA/repos/sample-app" "$ROOT/scripts/make-sample-repo.sh"
+# board key 写在 .runtime/pagentos.env，只给本用户读
 mkdir -p "$ROOT/.runtime"
 chmod 700 "$ROOT/.runtime"
 
@@ -84,16 +76,14 @@ OWNER="$(id -un | tr -c 'A-Za-z0-9_.\n-' '-')"
 tmp="$(mktemp --suffix=.env "$DOCKER_DIR/.compose-XXXXXX")"
 cat >"$tmp" <<EOF
 # Written by scripts/docker-setup.sh on every run; change values through its variables (see the script header).
-# Docker Compose variables of deploy/docker, no secrets. The paths are mounted into the container at the same path.
+# Docker Compose variables of deploy/docker, no secrets. The data directory is mounted into the container at the same path.
 COMPOSE_PROJECT_NAME=pagentos_$OWNER
 PAGENTOS_CONTAINER=pagentos-paperclip-$OWNER
 PAGENTOS_PORT=$PORT
 PAGENTOS_TRUSTED_ORIGINS=$ORIGINS
 PAGENTOS_UID=$(id -u)
 PAGENTOS_GID=$(id -g)
-PAGENTOS_HOME=$ROOT
-PAGENTOS_PYTHON=$UV_PYTHON_DIR
-PAGENT_DATA_DIR=$DATA
+PAGENTOS_DATA_DIR=$DATA
 EOF
 mv "$tmp" "$COMPOSE_ENV"
 echo "wrote $COMPOSE_ENV"
@@ -122,7 +112,7 @@ URL_FLAG=""
 cat <<EOF
 
 Ready. Next steps (docker needs sudo on this machine):
-  1. Start Paperclip:
+  1. Start Paperclip (after changing docker-compose.yml or .env, run it again to recreate the container):
        cd $DOCKER_DIR && sudo docker-compose up -d
   2. Check that the Codex sandbox works inside the container (expected: workspace-ok, then "Read-only file
      system" for /paperclip, net-blocked, rc=3):
@@ -133,9 +123,11 @@ Ready. Next steps (docker needs sudo on this machine):
      $DOCKER_DIR/docker-compose.yml (docs/adr/0007-container-deployment.md).
   3. Forward port $PORT of this machine and open http://localhost:$PORT in a browser:
      sign up, then claim the instance as its first admin.
-  4. bin/pagent board-login$URL_FLAG
-     (approve the printed link in that browser; the board API key goes to .runtime/pagent.env)
-  5. bin/pagent bootstrap$URL_FLAG \\
-       --codex-base-url https://<gateway>/v1 --codex-model <model> --codex-api-key-file <key file, mode 600>
+  4. bin/pagentos board-login$URL_FLAG
+     (approve the printed link in that browser; the board API key goes to .runtime/pagentos.env)
+  5. The model gateway: cp paperclip/pagentos.example.yaml $DATA/pagentos.yaml and edit codexGateway, then
+       bin/pagentos apply$URL_FLAG --codex-api-key-file <key file, mode 600>
      (add --isolation container only for choice B of step 2)
+  6. Connect Hermes where it runs (it changes ~/.hermes):
+       bin/pagentos hermes-config$URL_FLAG, then hermes mcp login paperclip --flow device
 EOF

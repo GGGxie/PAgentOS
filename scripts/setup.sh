@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# 一键部署（ADR-0008）：新机器上 git clone 之后运行。可重复执行，已完成的步骤会跳过。
+#
+#   scripts/setup.sh [--yes] [--skip-hermes] [--restore BACKUP] [--codex-api-key-file FILE] [--isolation container]
+#
+#   --yes                    不询问，按默认的"是"执行（认领管理员、批准 board key、批准 MCP 连接仍要在浏览器里完成）
+#   --skip-hermes            只部署 Paperclip，不碰 Hermes
+#   --restore BACKUP         先把 bin/pagentos backup 生成的备份恢复到数据目录（只用于宿主机安装，数据目录里还没有
+#                            实例时）；备份里有 Hermes 时询问是否 hermes import
+#   --codex-api-key-file F   模型网关的 key（权限 600），交给 bin/pagentos apply；只在第一次或轮换时需要
+#   --isolation container    Docker 部署选了 ADR-0007 的方案 B 时
+#
+# Mac：宿主机安装（scripts/paperclip.sh）。Linux：Docker 部署（scripts/docker-setup.sh，docker 需要 sudo）。
+# 两者都是 authenticated 模式，状态在数据目录（PAGENTOS_DATA_DIR，默认 ~/pagentos-data）。
+#
+# 步骤：
+#   1. uv sync
+#   2. 部署固定版本的 Paperclip（--restore 时先恢复备份），启动
+#   3. 第一次部署时提示在浏览器里注册并认领管理员，等待完成
+#   4. bin/pagentos board-login：已保存的 key 有效时跳过，否则打印链接，在浏览器里批准
+#   5. bin/pagentos apply：实验开关、公司、代理、指令、项目
+#   6. Hermes：没有安装或版本太旧（没有 MCP 设备码登录）时询问是否安装或升级；合并连接配置（询问）；
+#      hermes mcp login（在浏览器里批准）
+#   7. 自检：bin/pagentos info、hermes mcp test paperclip
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+PAGENTOS="$ROOT/bin/pagentos"
+PY="$ROOT/.venv/bin/python"
+HERMES_INSTALL="curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"
+YES=0 SKIP_HERMES=0 RESTORE="" KEY_FILE="" ISOLATION="" RESTORED=0
+
+die() { echo "setup: $*" >&2; exit 1; }
+step() { printf '\n==> %s\n' "$*" >&2; }
+note() { echo "    $*" >&2; }
+confirm() {
+  [ "$YES" = 1 ] && return 0
+  local answer=""
+  read -r -p "    $1 [y/N] " answer </dev/tty || return 1
+  [[ "$answer" =~ ^[Yy] ]]
+}
+# bin/pagentos 输出的 JSON：失败时打印错误并退出；成功时打印给定字段
+show() {
+  "$PY" -c '
+import json, sys
+r = json.load(sys.stdin)
+if not r.get("ok"):
+    print("    error:", (r.get("error") or {}).get("message"), file=sys.stderr)
+    sys.exit(1)
+for key in sys.argv[1:]:
+    if key in r:
+        print(f"    {key}: {json.dumps(r[key], ensure_ascii=False)}", file=sys.stderr)
+' "$@"
+}
+health_field() { curl -fsS -m 3 "$URL/api/health" 2>/dev/null | "$PY" -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1]) or "")' "$1" 2>/dev/null || true; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --yes|-y) YES=1 ;;
+    --skip-hermes) SKIP_HERMES=1 ;;
+    --restore) RESTORE="$(cd "${2:?--restore needs a backup directory}" && pwd -P)"; shift ;;
+    --codex-api-key-file) KEY_FILE="${2:?--codex-api-key-file needs a file}"; shift ;;
+    --isolation) ISOLATION="${2:?--isolation needs a value}"; shift ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    *) die "unknown option $1 (see scripts/setup.sh --help)" ;;
+  esac
+  shift
+done
+
+step "1. Python environment (uv sync)"
+UV="$(command -v uv || true)"
+UV="${UV:-$HOME/.local/bin/uv}"
+[ -x "$UV" ] || die "uv not found; install it first: curl -LsSf https://astral.sh/uv/install.sh | sh"
+(cd "$ROOT" && "$UV" sync -q)
+
+case "$(uname -s)" in
+  Darwin)
+    step "2. Paperclip (host install)"
+    if CHECK="$("$ROOT/scripts/paperclip.sh" check-install 2>&1)"; then
+      note "installed: $CHECK"
+      "$ROOT/scripts/paperclip.sh" ensure-codex >/dev/null
+    else
+      note "$CHECK"
+      # npm ci 会先删掉 node_modules：不在运行中的服务器下面重装
+      if "$ROOT/scripts/paperclip.sh" status >/dev/null 2>&1; then
+        confirm "Stop the running Paperclip to reinstall it (scripts/paperclip.sh stop)?" \
+          || die "stop Paperclip, then run scripts/setup.sh again"
+        "$ROOT/scripts/paperclip.sh" stop >&2
+      fi
+      note "installing the pinned Paperclip (scripts/paperclip.sh install)"
+      "$ROOT/scripts/paperclip.sh" install >&2
+    fi
+    ENV_OUT="$("$ROOT/scripts/paperclip.sh" env)"
+    DATA="$(sed -n 's/^PAGENTOS_DATA_DIR=//p' <<<"$ENV_OUT")"
+    INSTANCE="$(sed -n 's/^PAPERCLIP_HOME=//p' <<<"$ENV_OUT")/instances/$(sed -n 's/^PAPERCLIP_INSTANCE_ID=//p' <<<"$ENV_OUT")"
+    if [ -n "$RESTORE" ]; then
+      if [ -e "$INSTANCE" ]; then
+        note "restore skipped: $DATA already has a Paperclip instance ($INSTANCE). To restore into this data directory,"
+        note "stop Paperclip and move that directory away first."
+      else
+        note "restoring $RESTORE into $DATA"
+        "$PAGENTOS" restore "$RESTORE" --data-dir "$DATA" | show repos counts
+        RESTORED=1
+      fi
+    fi
+    PAGENTOS_DATA_DIR="$DATA" "$ROOT/scripts/make-sample-repo.sh" >&2
+    PORT="$(sed -n 's/^PORT=//p' <<<"$("$ROOT/scripts/paperclip.sh" env)")"
+    URL="http://127.0.0.1:$PORT"
+    if [ -n "$(health_field status)" ]; then
+      note "Paperclip answers at $URL"
+    else
+      "$ROOT/scripts/paperclip.sh" start
+    fi
+    INVITE_HINT="the invite address in $(sed -n 's/^PAPERCLIP_HOME=//p' <<<"$ENV_OUT")/paperclip.log"
+    ;;
+  Linux)
+    [ -z "$RESTORE" ] || die "--restore is not supported for the Docker deployment yet (https://github.com/GGGxie/PAgentOS/issues/42)"
+    step "2. Paperclip (Docker deployment)"
+    "$ROOT/scripts/docker-setup.sh" >&2
+    COMPOSE_ENV="$ROOT/deploy/docker/.env"
+    PORT="$(sed -n 's/^PAGENTOS_PORT=//p' "$COMPOSE_ENV")"
+    DATA="$(sed -n 's/^PAGENTOS_DATA_DIR=//p' "$COMPOSE_ENV")"
+    CONTAINER="$(sed -n 's/^PAGENTOS_CONTAINER=//p' "$COMPOSE_ENV")"
+    URL="http://127.0.0.1:$PORT"
+    if [ -n "$(health_field status)" ]; then
+      note "Paperclip answers at $URL"
+    else
+      confirm "Start the container now (sudo docker-compose up -d in deploy/docker)?" \
+        || die "start it yourself (cd deploy/docker && sudo docker-compose up -d), then run scripts/setup.sh again"
+      (cd "$ROOT/deploy/docker" && sudo docker-compose up -d)
+    fi
+    if [ "$ISOLATION" != "container" ]; then
+      note "checking that the Codex sandbox works inside the container"
+      rc=0
+      out="$(sudo docker exec -u node -w /tmp "$CONTAINER" "$DATA/bin/codex" sandbox \
+        -c 'sandbox_mode="workspace-write"' -c sandbox_workspace_write.network_access=false -- \
+        /bin/sh -c 'touch ok && echo workspace-ok; touch /paperclip/probe; curl -s -m 5 https://github.com >/dev/null || echo net-blocked; exit 3' 2>&1)" || rc=$?
+      if [ "$rc" = 3 ] && grep -q workspace-ok <<<"$out" && grep -q net-blocked <<<"$out" && grep -q "Read-only file system" <<<"$out"; then
+        note "sandbox works"
+      else
+        echo "$out" >&2
+        die "the Codex sandbox does not work in the container (rc=$rc). Choose A or B in the security_opt comment of
+deploy/docker/docker-compose.yml (docs/adr/0007-container-deployment.md), then run scripts/setup.sh again
+(with --isolation container for B)"
+      fi
+    fi
+    INVITE_HINT="the invite address in: sudo docker logs $CONTAINER"
+    ;;
+  *) die "unsupported system $(uname -s)" ;;
+esac
+
+for _ in $(seq 1 90); do [ -n "$(health_field status)" ] && break; sleep 2; done
+[ -n "$(health_field status)" ] || die "Paperclip does not answer at $URL"
+[ "$(health_field deploymentMode)" = "authenticated" ] || die "Paperclip at $URL is not in authenticated mode"
+
+step "3. Instance admin"
+if [ "$(health_field bootstrapStatus)" = "bootstrap_pending" ]; then
+  note "Open http://localhost:$PORT in a browser, sign up, and claim the instance as its first admin"
+  note "(or open $INVITE_HINT). Waiting ..."
+  until [ "$(health_field bootstrapStatus)" != "bootstrap_pending" ]; do sleep 3; done
+fi
+note "the instance has an admin"
+
+step "4. Board API key (bin/pagentos board-login)"
+"$PAGENTOS" board-login --url "$URL" | show changed message key_expires_at
+
+step "5. Paperclip configuration (bin/pagentos apply)"
+[ -f "$DATA/pagentos.yaml" ] || note "no $DATA/pagentos.yaml: Codex uses its own login (scripts/paperclip.sh codex-login on a host install). For the company model gateway, see paperclip/pagentos.example.yaml"
+APPLY_ARGS=(--url "$URL")
+[ -z "$KEY_FILE" ] || APPLY_ARGS+=(--codex-api-key-file "$KEY_FILE")
+[ -z "$ISOLATION" ] || APPLY_ARGS+=(--isolation "$ISOLATION")
+"$PAGENTOS" apply "${APPLY_ARGS[@]}" | show changes drift agents
+
+if [ "$SKIP_HERMES" = 1 ]; then
+  step "6. Hermes: skipped (--skip-hermes)"
+else
+  step "6. Hermes"
+  HERMES_DIR="${HERMES_HOME:-$HOME/.hermes}"
+  hermes_bin() { command -v hermes 2>/dev/null || { [ -x "$HOME/.local/bin/hermes" ] && echo "$HOME/.local/bin/hermes"; } || true; }
+  # Assistant MCP 需要 Hermes 的 MCP OAuth 设备码登录（v0.23.5 实测）
+  hermes_ready() { local h; h="$(hermes_bin)"; [ -n "$h" ] && "$h" mcp login --help 2>/dev/null | grep -q -- '--flow'; }
+  if ! hermes_ready; then
+    if [ -n "$(hermes_bin)" ]; then
+      note "$("$(hermes_bin)" --version 2>/dev/null | head -n 1) has no MCP device login (hermes mcp login --flow)"
+      if confirm "Update Hermes to the latest version (hermes update)?"; then "$(hermes_bin)" update; fi
+    else
+      note "Hermes is not installed"
+      if confirm "Install it ($HERMES_INSTALL)?"; then bash -c "$HERMES_INSTALL"; fi
+    fi
+  fi
+  if ! hermes_ready; then
+    note "Hermes is missing or too old: the Hermes steps are skipped. Install or update it, then run scripts/setup.sh again."
+  else
+    H="$(hermes_bin)"
+    if [ "$RESTORED" = 1 ] && [ -f "$RESTORE/hermes-backup.zip" ] \
+      && confirm "Import the Hermes backup into $HERMES_DIR (memory, sessions, skills; Hermes asks before overwriting files)?"; then
+      "$H" import "$RESTORE/hermes-backup.zip"
+    fi
+    CHANGED="$("$PAGENTOS" hermes-config --url "$URL" --dry-run | "$PY" -c 'import json,sys; r=json.load(sys.stdin); print(r.get("changed") if r.get("ok") else "error: " + str((r.get("error") or {}).get("message")))')"
+    case "$CHANGED" in
+      True)
+        if confirm "Add the Paperclip connection and the paperclip-work skill to $HERMES_DIR/config.yaml (a backup copy is kept)?"; then
+          "$PAGENTOS" hermes-config --url "$URL" | show config backup mcp_url
+        fi ;;
+      False) note "Hermes already has the Paperclip connection" ;;
+      *) die "hermes-config: $CHANGED" ;;
+    esac
+    if [ -f "$HERMES_DIR/mcp-tokens/paperclip.json" ] && "$H" mcp test paperclip >/dev/null 2>&1; then
+      note "Hermes is signed in to Paperclip"
+    else
+      note "Sign Hermes in: open the address Hermes prints in a browser signed in to Paperclip, choose the company, approve"
+      "$H" mcp login paperclip --flow device
+    fi
+    note "If the Hermes gateway (Feishu) is running, restart it to load the Paperclip tools: hermes gateway restart"
+  fi
+fi
+
+step "7. Check"
+"$PAGENTOS" info | show paperclip_ui mcp_url experimental agents projects
+if [ "$SKIP_HERMES" = 0 ] && [ -n "${H:-}" ]; then
+  "$H" mcp test paperclip >&2 || note "hermes mcp test paperclip failed: run hermes mcp login paperclip --flow device"
+fi
+step "Done. Paperclip: http://localhost:$PORT  data directory: $DATA"

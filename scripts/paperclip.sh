@@ -2,17 +2,18 @@
 # 管理宿主机安装的 Paperclip（Mac，ADR-0005、ADR-0008）。authenticated 模式，只监听 127.0.0.1。
 #
 #   scripts/paperclip.sh install            npm ci 固定版本，补齐内嵌 PostgreSQL 符号链接，链接 codex
+#   scripts/paperclip.sh check-install      检查安装是否完整（版本、内嵌 PostgreSQL、codex），不完整时退出码非 0
 #   scripts/paperclip.sh link-codex         把 Paperclip 依赖中固定版本的 codex 链接到 <数据目录>/bin/codex（CODEX_BIN 可覆盖）
 #   scripts/paperclip.sh codex-login        为 Paperclip 单独登录 Codex（CODEX_HOME=<数据目录>/codex-home；用模型网关时不需要）
 #   scripts/paperclip.sh run                前台运行（首次运行会先 onboard）
-#   scripts/paperclip.sh start|stop         后台运行 / 停止（日志 .runtime/logs/paperclip.log）
+#   scripts/paperclip.sh start|stop         后台运行 / 停止（日志和 pid 在 <数据目录>/paperclip/）
 #   scripts/paperclip.sh status             健康检查
 #   scripts/paperclip.sh env                打印服务器使用的环境变量（不含密钥）
 #
 # 备份、恢复和迁移用 bin/pagentos backup / restore / drill（ADR-0008）。
 #
 # 状态在数据目录（PAGENTOS_DATA_DIR，默认 ~/pagentos-data）：Paperclip 实例在 paperclip/，Codex 在 bin/ 和
-# codex-home/。仓库的 .runtime/ 只放可重建的东西（Node、npm 缓存、日志、pid）和本机凭证 pagentos.env。
+# codex-home/。仓库的 .runtime/ 只放可重建的东西（Node、npm 缓存）和本机凭证 pagentos.env。
 # 旧版放在 .runtime/paperclip 的 local_trusted 实例不再使用，也不会被修改。
 #
 # 端口：默认取实例配置中的端口（首次为 3100）。PORT=<端口> 启动时改用该端口并写入实例配置，
@@ -25,8 +26,6 @@ RUNTIME="$ROOT/.runtime"
 DEPLOY="$ROOT/deploy/paperclip"
 NODE_BIN="$RUNTIME/toolchain/node/bin"
 PAPERCLIP="$DEPLOY/node_modules/.bin/paperclipai"
-PIDFILE="$RUNTIME/paperclip.pid"
-LOGFILE="$RUNTIME/logs/paperclip.log"
 
 # 数据目录：环境变量 → .runtime/pagentos.env（bin/pagentos 写入；PAGENTOS_ENV_FILE 可覆盖，与 bin/pagentos 相同）
 # → ~/pagentos-data
@@ -40,6 +39,9 @@ esac
 
 export PAPERCLIP_HOME="$DATA/paperclip"
 export PAPERCLIP_INSTANCE_ID="pagentos"
+# start/stop 的 pid 和服务器输出（首次启动时的邀请链接也在这里），跟着数据目录走
+PIDFILE="$PAPERCLIP_HOME/paperclip.pid"
+LOGFILE="$PAPERCLIP_HOME/paperclip.log"
 
 instance_config() {
   echo "$PAPERCLIP_HOME/instances/$PAPERCLIP_INSTANCE_ID/config.json"
@@ -122,6 +124,23 @@ persist_config() {
   ' "$cfg" "$PORT"
 }
 
+# 安装是否完整：固定版本的 paperclipai、能运行的内嵌 PostgreSQL 和固定版本的 codex。
+# 2026-12-01 在一台 Mac 上见过 node_modules 里的大文件被别的进程删掉（codex、内嵌 PostgreSQL 的 libicudata），
+# 正在运行的服务器不受影响，重启时才失败。
+cmd_check_install() {
+  [ -x "$NODE_BIN/node" ] || { echo "missing Node: run scripts/install-node.sh" >&2; return 1; }
+  [ -x "$PAPERCLIP" ] || { echo "missing Paperclip: run scripts/paperclip.sh install" >&2; return 1; }
+  local want have pg codex
+  want="$(node -p 'require(process.argv[1]).dependencies.paperclipai' "$DEPLOY/package.json")"
+  have="$(node -p 'require(process.argv[1]).version' "$DEPLOY/node_modules/paperclipai/package.json" 2>/dev/null || true)"
+  [ "$want" = "$have" ] || { echo "Paperclip ${have:-none} is installed, $want is pinned: run scripts/paperclip.sh install" >&2; return 1; }
+  pg="$DEPLOY/node_modules/@embedded-postgres/$(node -p 'process.platform + "-" + process.arch')/native/bin/postgres"
+  "$pg" --version >/dev/null 2>&1 || { echo "the embedded PostgreSQL does not run ($pg): run scripts/paperclip.sh install" >&2; return 1; }
+  codex="$(bundled_codex)"
+  [ -n "$codex" ] && "$codex" --version >/dev/null 2>&1 || { echo "the pinned codex is missing: run scripts/paperclip.sh install" >&2; return 1; }
+  echo "Paperclip $have, $("$pg" --version), $("$codex" --version)"
+}
+
 cmd_install() {
   [ -x "$NODE_BIN/node" ] || "$ROOT/scripts/install-node.sh"
   (cd "$DEPLOY" && npm ci --no-audit --no-fund --cache "$RUNTIME/npm-cache")
@@ -182,7 +201,7 @@ cmd_run() {
   require_install
   ensure_codex_link
   require_free_port
-  mkdir -p "$PAPERCLIP_HOME" "$RUNTIME/logs"
+  mkdir -p "$PAPERCLIP_HOME"
   chmod 700 "$DATA"
   if [ ! -f "$(instance_config)" ]; then
     # 首次：onboard 读取 PORT 并写入实例配置，随后启动服务器
@@ -198,8 +217,10 @@ cmd_start() {
     echo "already running (pid $(cat "$PIDFILE"))"; return 0
   fi
   require_free_port
-  mkdir -p "$RUNTIME/logs"
-  nohup "$0" run >>"$LOGFILE" 2>&1 &
+  mkdir -p "$PAPERCLIP_HOME"
+  chmod 700 "$DATA"
+  # 上面已从环境中删掉 PAGENTOS_*：把选定的数据目录显式交给子进程
+  nohup env PAGENTOS_DATA_DIR="$DATA" "$0" run >>"$LOGFILE" 2>&1 &
   echo $! >"$PIDFILE"
   for _ in $(seq 1 90); do
     if curl -fsS -m 2 "$URL/api/health" >/dev/null 2>&1; then echo "started (pid $(cat "$PIDFILE")) $URL"; return 0; fi
@@ -224,6 +245,7 @@ cmd_status() {
 }
 
 cmd_env() {
+  echo "PAGENTOS_DATA_DIR=$DATA"
   for v in PAPERCLIP_HOME PAPERCLIP_INSTANCE_ID PORT PAPERCLIP_DEPLOYMENT_MODE PAPERCLIP_PUBLIC_URL CODEX_HOME \
            PAPERCLIP_CODEX_AUTH_CACHE PAPERCLIP_TELEMETRY_DISABLED PATH; do
     echo "$v=${!v}"
@@ -232,6 +254,7 @@ cmd_env() {
 
 case "${1:-}" in
   install) cmd_install ;;
+  check-install) cmd_check_install ;;
   link-codex) cmd_link_codex ;;
   ensure-codex) ensure_codex_link; "$DATA/bin/codex" --version ;;
   codex-login) shift; cmd_codex_login "$@" ;;
@@ -240,5 +263,5 @@ case "${1:-}" in
   stop) cmd_stop ;;
   status) cmd_status ;;
   env) cmd_env ;;
-  *) sed -n '2,20p' "$0"; exit 2 ;;
+  *) sed -n '2,21p' "$0"; exit 2 ;;
 esac

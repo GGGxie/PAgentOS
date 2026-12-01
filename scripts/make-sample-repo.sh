@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# 从 evals/fixtures/sample-app 生成独立的 MVP 测试仓库（本地 git，无远端）。
+# 从 evals/fixtures/sample-app 生成独立的 MVP 测试仓库（本地 git，无远端），默认放在数据目录的 repos/sample-app，
+# 即 paperclip/company.yaml 中项目 sample-app 绑定的仓库。
 # 用固定的作者和时间提交，保证初始 commit 可复现；不修改任何 git 全局配置。
 #   ./scripts/make-sample-repo.sh            # 已存在则跳过
 #   ./scripts/make-sample-repo.sh --reset    # 旧仓库移到 <路径>.bak-<时间戳>（不删除），再重建
+# 位置：PAGENTOS_REPO_PATH，不设置时为 ${PAGENTOS_DATA_DIR:-~/pagentos-data}/repos/sample-app
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/evals/fixtures/sample-app"
-DEST="${PAGENT_REPO_PATH:-$ROOT/.runtime/repos/sample-app}"
+DEST="${PAGENTOS_REPO_PATH:-${PAGENTOS_DATA_DIR:-$HOME/pagentos-data}/repos/sample-app}"
 
 if [ "${1:-}" = "--reset" ] && [ -e "$DEST" ]; then
   BACKUP="$DEST.bak-$(date +%Y%m%d%H%M%S)"
