@@ -30,7 +30,6 @@ pytestmark = [
 ]
 
 ROOT = Path(__file__).resolve().parents[1]
-CODEX = ROOT / ".runtime" / "bin" / "codex"
 
 
 @pytest.fixture(scope="module")
@@ -42,11 +41,16 @@ def live(tmp_path_factory):
     repo.mkdir(parents=True)
     git(repo, "init", "-q", "-b", "main")
     git(repo, "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "init")
+    # The test agents get no model access, so their harness check fails anyway: a stand-in for codex is enough.
+    codex = data / "bin" / "codex"
+    codex.parent.mkdir()
+    codex.write_text("#!/bin/sh\necho 'codex-cli 0.0.0 (pagentos integration test stand-in)'\n")
+    codex.chmod(0o755)
     state = load_desired(ROOT, data)
     state = dataclasses.replace(
         state, company=CompanySpec(name=tag, description="pagentos integration test"),
         projects=[state.projects[0].model_copy(update={"name": f"{tag}-sample-app"})])
-    machine = Machine(data_dir=data, codex_bin=str(CODEX))
+    machine = Machine(data_dir=data, codex_bin=str(codex))
     with PaperclipClient(url, os.environ.get("PAGENTOS_IT_BOARD_KEY")) as board:
         yield board, state, machine
 

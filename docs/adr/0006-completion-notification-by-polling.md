@@ -30,3 +30,7 @@ Phase 1 采用方案 1；方案 2 作为可选配置写入 Skill 文档，由用
 ## 重新评估的条件
 
 - 实际使用中出现"需要立即知道结果"的场景，或任务数量使轮询成本明显上升。
+
+## 更新（2026-12-01）
+
+[ADR-0008](0008-twin-and-work-tool.md) 删除了 `pagent report`。拉取的方式不变：用户询问时，Hermes 用 Assistant MCP 的读取工具（`paperclip_read_task` 等）读取任务、评论和交付物；方案 2 改为 Hermes cron 调用同样的工具（[#23](https://github.com/GGGxie/PAgentOS/issues/23)）。

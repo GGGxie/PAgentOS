@@ -17,7 +17,7 @@ labels: []
 ## 验证方式
 
 - [ ] 测试命令：`uv run pytest -q`
-- [ ] 涉及 Paperclip 行为时：`.venv/bin/python evals/simulated/run.py`
+- [ ] 涉及 Paperclip 行为时：`PAGENTOS_IT=1 PAGENTOS_IT_URL=http://127.0.0.1:<端口> uv run pytest -q -m integration`（临时实例，见 docs/deployment.md"测试用的临时实例"）
 - [ ] 其他手动检查：
 
 ## 依赖
@@ -26,4 +26,4 @@ labels: []
 
 ## 涉及文件
 
-- `src/pagent/...`
+- `paperclip/...`、`hermes/...`、`src/pagentos/...`、`scripts/...`

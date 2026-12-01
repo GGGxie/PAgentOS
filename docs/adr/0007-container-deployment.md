@@ -65,3 +65,13 @@ bubblewrap 要创建 user namespace。Docker 默认的 seccomp 配置会拒绝�
 
 - 开发机升级到 glibc ≥ 2.28：可以改回宿主机安装（ADR-0005），宿主机上的 Codex 沙箱已实测可用。
 - Paperclip 支持把代理放进单独的容器或 OS 用户（Phase 2，[#27](https://github.com/GGGxie/PAgentOS/issues/27)）。
+
+## 更新（2026-12-01）
+
+[ADR-0008](0008-twin-and-work-tool.md) 删除了集成层，本 ADR 中的以下内容随之改变：
+
+- 容器不再挂载本仓库和 uv 的 Python，也不再需要遮住 `.runtime` 和 `deploy/docker` 的 tmpfs：验收器和模拟执行者已经删除，代理只用数据目录里的 codex。容器挂载的只有 Paperclip 数据卷和数据目录。
+- Compose 变量 `PAGENT_DATA_DIR` 改名为 `PAGENTOS_DATA_DIR`，旧的 `.env` 仍然能读。`docker-setup.sh` 不再检查 Python 是否由 uv 管理。
+- `pagent bootstrap` 改为 `bin/pagentos apply`，方案 B 的参数仍是 `--isolation container`。`pagent board-login` 改为 `bin/pagentos board-login`，key 存在 `.runtime/pagentos.env`。
+- QA Reviewer 和 Codex Engineer 一样在容器里进入 Codex 的沙箱，方案 A、B 的取舍对两者相同。
+- `bin/pagentos backup` / `restore` 暂不支持 Docker 部署（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。

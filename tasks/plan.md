@@ -6,49 +6,45 @@ Source spec: [docs/product-spec.md](../docs/product-spec.md)
 
 ## Overview
 
-用最少的自研代码打通 Hermes → Paperclip → Codex → 验收 → 汇报的闭环。Paperclip 负责全部任务状态；pagent 是无状态的集成层，提供委派、验收、报告三个确定性能力。
+Hermes 是用户的数字分身，Paperclip 是用户的工作工具，两者通过 Paperclip 内置的 Assistant MCP 连接；验收由 Paperclip 里的 QA Reviewer 代理完成。本仓库只保存两者的配置和部署脚本：`apply` 复现配置，`backup` / `restore` 迁移数据（[ADR-0008](../docs/adr/0008-twin-and-work-tool.md)）。
+
+2026-12-01 之前的计划（集成层 `pagent`：委派、确定性验收、报告）已经完成并被 ADR-0008 取代，记录见下面"历史"。
 
 ## Architecture Decisions
 
-- ADR-0001：Paperclip 是任务唯一事实源，pagent 不持久化状态。
-- ADR-0002：Hermes 通过 Skill + pagent CLI 操作 Paperclip。
-- ADR-0003：Paperclip 评审阶段 + process 代理实现确定性验收。
+- ADR-0001：Paperclip 是任务唯一事实源。
 - ADR-0004：Codex 使用 legacy runner、CLI 引擎、workspace-write 沙箱、独立 CODEX_HOME。
-- ADR-0005：项目内 Node 24 + 固定版本 npm 包，本地 `local_trusted`。
-- ADR-0006：Phase 1 通过轮询获知任务结果。
-- ADR-0007：开发机用官方 Docker 镜像运行 Paperclip（authenticated，同路径挂载），pagent 在宿主机上。
+- ADR-0005：项目内 Node 24 + 固定版本 npm 包（宿主机安装）；ADR-0008 起改为 authenticated 模式，状态在数据目录。
+- ADR-0006：Phase 1 通过拉取获知任务结果。
+- ADR-0007：开发机用官方 Docker 镜像运行 Paperclip（authenticated，数据目录同路径挂载）。
+- ADR-0008：Hermes 是数字分身，Paperclip 是工作工具；配置声明化，数据可迁移。取代 ADR-0002、ADR-0003。
 
 ## Dependency Graph
 
 ```text
-T1 Paperclip 本地部署
- └─ T3 bootstrap + 测试仓库 ─┬─ T4 delegate ─┐
-T2 pagent 骨架 + 客户端 ─────┤               ├─ T6 report/status/cancel ─ T7 Hermes Skill ─ T8 端到端
-                             └─ T5 verifier ─┘
+#35 上游源码只读副本
+#36 配置声明化与 apply ─┬─ #37 Hermes 通过 Assistant MCP ─┐
+                        ├─ #38 备份、恢复与迁移演练 ──────┼─ #39 一键部署 setup.sh ─┐
+                        └────────────────────────────────┴─ #40 删除旧代码与文档 ──┴─ #41 架构变更（总）
+#38 ─ #42 Docker 部署的备份恢复
+#33 网关 key、#34 开发机部署、Hermes 升级 ─ #17 真实端到端
 ```
-
-高风险项前置：T1（Node 24 与 Paperclip 能否在本机运行）、T5（评审阶段能否被 process 代理驱动）。
 
 ## Issue 索引
 
-按执行顺序排列。依赖关系记录在各 Issue 的 "blocked by" 中。
-
-| 编号 | 任务 | Issue |
-|---|---|---|
-| T0.1–T0.5 | Phase 0：调研、差距分析、架构、规格与计划 | [#1](https://github.com/GGGxie/PAgentOS/issues/1)–[#5](https://github.com/GGGxie/PAgentOS/issues/5) |
-| T1 | Paperclip 本地部署 | [#6](https://github.com/GGGxie/PAgentOS/issues/6) |
-| T2 | pagent 骨架与 Paperclip 客户端 | [#7](https://github.com/GGGxie/PAgentOS/issues/7) |
-| T3 | bootstrap 与测试仓库 | [#8](https://github.com/GGGxie/PAgentOS/issues/8) |
-| T4 | delegate | [#9](https://github.com/GGGxie/PAgentOS/issues/9) |
-| T5 | verifier | [#10](https://github.com/GGGxie/PAgentOS/issues/10) |
-| T6 | report / status / list / cancel / info | [#11](https://github.com/GGGxie/PAgentOS/issues/11) |
-| 检查点 A/B | 单元测试与流水线模拟验证 | [#12](https://github.com/GGGxie/PAgentOS/issues/12) |
-| 阻塞项 | Codex 模型来源（公司网关 key）、Hermes profile（需要用户）；模型资源归属已确认为公司资源 | [#33](https://github.com/GGGxie/PAgentOS/issues/33)（取代 [#13](https://github.com/GGGxie/PAgentOS/issues/13)）、[#14](https://github.com/GGGxie/PAgentOS/issues/14)、[#15](https://github.com/GGGxie/PAgentOS/issues/15) |
-| — | 开发机部署（Docker Compose） | [#34](https://github.com/GGGxie/PAgentOS/issues/34) |
-| T7 | Hermes Skill 与 profile | [#16](https://github.com/GGGxie/PAgentOS/issues/16) |
-| T8 | 真实端到端验证（检查点 C） | [#17](https://github.com/GGGxie/PAgentOS/issues/17) |
-| T9 | 结果归档与文档收尾 | [#18](https://github.com/GGGxie/PAgentOS/issues/18) |
-| — | 规格中的集成测试缺口 | [#19](https://github.com/GGGxie/PAgentOS/issues/19) |
+| Issue | 内容 |
+|---|---|
+| [#41](https://github.com/GGGxie/PAgentOS/issues/41) | 架构变更（ADR-0008）的总任务 |
+| [#35](https://github.com/GGGxie/PAgentOS/issues/35) | 上游源码只读副本与多根工作区 |
+| [#36](https://github.com/GGGxie/PAgentOS/issues/36) | Paperclip 配置声明化与 `pagentos apply` |
+| [#37](https://github.com/GGGxie/PAgentOS/issues/37) | Hermes 通过 Assistant MCP 使用 Paperclip |
+| [#38](https://github.com/GGGxie/PAgentOS/issues/38) | 备份、恢复与迁移演练 |
+| [#39](https://github.com/GGGxie/PAgentOS/issues/39) | 一键部署 `scripts/setup.sh` |
+| [#40](https://github.com/GGGxie/PAgentOS/issues/40) | 删除集成层运行时代码并更新文档 |
+| [#42](https://github.com/GGGxie/PAgentOS/issues/42) | Docker 部署的备份与恢复（需要用户在开发机上完成） |
+| [#33](https://github.com/GGGxie/PAgentOS/issues/33) | Codex 使用公司 LLM 网关（需要用户提供 key 文件） |
+| [#34](https://github.com/GGGxie/PAgentOS/issues/34) | 在开发机上部署（需要 sudo，由用户执行） |
+| [#17](https://github.com/GGGxie/PAgentOS/issues/17) | 真实端到端验证：Hermes → Paperclip → Codex → QA → 汇报 |
 
 Phase 1.x、Phase 2 与已知限制见对应里程碑。
 
@@ -56,15 +52,20 @@ Phase 1.x、Phase 2 与已知限制见对应里程碑。
 
 | 风险 | 影响 | 缓解 |
 |---|---|---|
-| Paperclip 在本机启动失败（原生依赖、PostgreSQL） | 高 | T1 最先验证；失败时记录阻塞项 |
-| 代理 key 无权分配任务或设置 `responsibleUserId` | 中 | T3/T4 实测；必要时改用 board key 并记录 |
-| `process` 代理拿不到任务 ID 或 worktree | 中 | T5 实测 `heartbeat-runs/:id` 与 `heartbeat-context` |
-| Codex 默认模型在用户订阅下不可用 | 中 | T8 实测；必要时在代理配置中指定模型 |
-| `codex sandbox` 行为与预期不同 | 中 | T5 实测写入与网络限制 |
-| 修改用户 Hermes 配置 | 高（用户环境） | 使用独立 profile，执行前征得同意 |
+| QA Reviewer 判断错误（LLM 验收） | 高 | 通过评论必须写出命令、退出码和输出摘要；用户审阅后再合并；误判不可接受时恢复确定性检查（ADR-0008） |
+| Codex 漏挂评审阶段 | 中 | Hermes 把没有 QA 通过记录的 `done` 报告为"没有经过 QA" |
+| Codex 在沙箱里不能提交（`.git` 只读） | 中 | 指令要求改动留在 worktree、由用户提交；QA 检查工作区的改动；backup 列出还有改动的 worktree |
+| Assistant MCP 是实验功能，接口可能变化 | 中 | 固定 Paperclip 版本；升级前在临时实例上验证 |
+| 同一份 MCP 刷新令牌在两台机器上使用，授权被吊销 | 低 | 迁移后停止旧机器的 Hermes gateway；重新 `hermes mcp login` |
+| `deploy/paperclip/node_modules` 里的文件被外部进程删除（2026-12-01 在 Mac 上出现过） | 中 | `scripts/paperclip.sh check-install`；`setup.sh` 检测到时重装 |
+| 修改用户的 Hermes 配置 | 高（用户环境） | `hermes-config` 由用户运行，先 `--dry-run`，保留备份；`setup.sh` 执行前询问 |
 
 ## Verification Checkpoints
 
-- Checkpoint A（T1–T3）：Paperclip 运行，bootstrap 重复执行结果一致。已完成（[#12](https://github.com/GGGxie/PAgentOS/issues/12)）。
-- Checkpoint B（T4–T6）：在真实 Paperclip 中，模拟执行者完成后，验收器能通过和退回；报告正确。已完成（[#12](https://github.com/GGGxie/PAgentOS/issues/12)）。
-- Checkpoint C（T7–T8）：真实 Hermes + Codex 端到端，成功与失败各一次。见 [#17](https://github.com/GGGxie/PAgentOS/issues/17)。
+- Checkpoint A：`apply` 在临时实例上收敛且幂等，指令被改后能覆盖并报告。完成（[#36](https://github.com/GGGxie/PAgentOS/issues/36)）。
+- Checkpoint B：Assistant MCP 的 OAuth 设备码流程、建任务、权限拒绝和令牌刷新在临时实例上实测（[#37](https://github.com/GGGxie/PAgentOS/issues/37)）；backup → drill → restore → apply 实测（[#38](https://github.com/GGGxie/PAgentOS/issues/38)）；Mac 上从空数据目录运行 `setup.sh`（[#39](https://github.com/GGGxie/PAgentOS/issues/39)）。
+- Checkpoint C：真实 Hermes + Codex 端到端，成功与失败各一次（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）。
+
+## 历史
+
+2026-11-27 到 2026-11-30 的计划实现了集成层 `pagent`（委派、确定性验收器、报告、bootstrap）和模拟执行者的流水线验证，Issue 为 [#6](https://github.com/GGGxie/PAgentOS/issues/6)–[#12](https://github.com/GGGxie/PAgentOS/issues/12)、[#16](https://github.com/GGGxie/PAgentOS/issues/16)、[#18](https://github.com/GGGxie/PAgentOS/issues/18)–[#20](https://github.com/GGGxie/PAgentOS/issues/20)、[#25](https://github.com/GGGxie/PAgentOS/issues/25)、[#26](https://github.com/GGGxie/PAgentOS/issues/26)。这部分代码在 [#40](https://github.com/GGGxie/PAgentOS/issues/40) 中删除，可以在 git 历史里查到。

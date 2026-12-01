@@ -2,6 +2,8 @@
 
 调研日期：2026-11-27。结论以源码和本机实测为准；未能在源码或实测中确认的内容标记为 **UNVERIFIED**。
 
+> 2026-12-01 更新：[ADR-0008](adr/0008-twin-and-work-tool.md) 去掉了集成层 `pagent`。Hermes 改用 §4.1 的方案 A（Assistant MCP），验收改由 Paperclip 里的 QA Reviewer 代理完成。第 3、4 节保留 Phase 0 的调研记录，其中提到的 `pagent` 命令已经删除；当前必须自研的部分见第 5 节。
+
 ## 1. 调研对象与版本
 
 | 组件 | 调研版本 | 本机状态 | 许可证 | 证据 |
@@ -53,10 +55,10 @@
 
 | 方案 | 分类 | 结论 | 依据 |
 |---|---|---|---|
-| A. Paperclip 内置 Assistant MCP（`/mcp/paperclip`，OAuth） | Configuration | 不适合 Phase 1：需要 `authenticated` 部署模式、实验开关 `enablePublicMcp`、`PAPERCLIP_PUBLIC_URL`；没有运行日志工具 | `paperclip:server/src/routes/public-mcp.ts:84-96`；`paperclip:doc/public-mcp.md:10-37` |
+| A. Paperclip 内置 Assistant MCP（`/mcp/paperclip`，OAuth） | Configuration | 不适合 Phase 1：需要 `authenticated` 部署模式、实验开关 `enablePublicMcp`、`PAPERCLIP_PUBLIC_URL`；没有运行日志工具。**2026-12-01 改为选用**：所有机器改为 authenticated 模式，实验开关由 `apply` 打开（ADR-0008） | `paperclip:server/src/routes/public-mcp.ts:84-96`；`paperclip:doc/public-mcp.md:10-37` |
 | B. `@paperclipai/mcp-server`（stdio） | Configuration | 可用但不选：需要 Node ≥24.11；没有运行/日志/取消专用工具，只能用 `paperclipApiRequest` 通配接口（等同把任意 `/api` 写权限交给 LLM）；验收、证据、幂等 key 都要靠 LLM 拼 JSON | `paperclip:packages/mcp-server/src/tools.ts:515-520, 678-688`；`npm view @paperclipai/mcp-server@2026.1117.0 engines` |
 | C. Paperclip 官方 `paperclip-task-bridge` Skill（Node 脚本 + `task_bridge` key） | Native | 模式可借鉴，功能不足：`task_bridge` key 不能读运行记录，无法满足"真实运行日志" | `paperclip:packages/adapters/hermes/skills/paperclip-task-bridge/SKILL.md`；`paperclip:server/src/services/authorization.ts:1504-1572` |
-| **D. Hermes Skill + `pagent` CLI（terminal 工具调用）** | Integration | **选用**。沿用方案 C 的模式，但把幂等、验收规格、证据汇总放进有测试的确定性代码；使用独立的 Paperclip 代理身份（standard key） | ADR-0002 |
+| D. Hermes Skill + `pagent` CLI（terminal 工具调用） | Integration | Phase 0 选用，2026-12-01 被 ADR-0008 取代。沿用方案 C 的模式，但把幂等、验收规格、证据汇总放进有测试的确定性代码；使用独立的 Paperclip 代理身份（standard key） | ADR-0002 |
 
 Hermes v0.17.0 已具备所需机制：Skills（agentskills.io 格式）、`skills.external_dirs`、Profile 隔离（`hermes -p`）、`chat -q` 非交互模式、cron。无需升级（`hermes17:tools/skills_tool.py:28-42`；`hermes17:hermes_cli/profiles.py:39-66`；`hermes17:cli.py:15422`）。
 
@@ -135,24 +137,27 @@ Paperclip 的 Codex 适配器把 `auth.json` 以**符号链接**方式放入受�
 
 ## 5. 必须自研的部分及理由
 
+2026-12-01（ADR-0008）起，运行时只有 Hermes 和 Paperclip。委派、汇报、验收分别由 Assistant MCP、Hermes 的技能和 QA Reviewer 代理完成，`pagent` 的运行时代码全部删除。剩下的自研部分只在部署、修改配置和迁移时运行：
+
 | 模块 | 职责 | 为什么现有能力不能替代 |
 |---|---|---|
-| `pagent delegate` | 生成确定性幂等 key；以 `todo` 创建任务（分配给 Codex，附评审阶段和轮次上限）→ 写入 `acceptance` 文档 | Paperclip 没有验收规格字段；若由 LLM 直接拼 API，幂等 key 和策略 JSON 不可靠，违反"确定性系统与推理分离" |
-| `pagent verify`（Paperclip `process` 代理） | 在任务工作区运行验收命令、检查受保护路径、计算 diff、写入 `verification` 文档、提交评审决定 | Paperclip 评审阶段需要一个参与者做决定；人工评审不满足自动化，LLM 评审不是确定性验收 |
-| `pagent report/status/list/cancel` | 汇总 issue、运行、失败原因、验收证据，标注 `unavailable`；计算确定性的 `outcome` | Paperclip 数据分散在多个端点；让 LLM 自行解读原始 JSON 容易把未验收的任务说成完成 |
-| `pagent bootstrap` | 幂等创建公司、项目、工作区策略、三个代理身份和 API key | 保证可重复部署；Paperclip CLI 的 onboard 不创建这些业务对象 |
-| Hermes Skill `pagent-delegate` | 规定 Hermes 何时委派、如何写验收标准、如何依据证据汇报 | 这是 Hermes 原生扩展机制，本身不是代码 |
+| `pagentos apply` | 把 `paperclip/` 和数据目录的 `pagentos.yaml` 幂等地同步到 Paperclip：实验开关、公司、代理、托管指令、项目和 worktree 策略、网关 key 的 secret；报告指令被人改过的情况 | Paperclip 的公司导出/导入不适合维护配置：导出时删掉值为 false 的字段（包括 `dangerouslyBypassApprovalsAndSandbox: false`，缺省时 Codex 绕过沙箱）；重复导入不更新已有对象；命令行导入不绑定 secret；实验开关和本地仓库路径不在导出包里（ADR-0008 的事实 4） |
+| `pagentos hermes-config` | 把 MCP 连接（OAuth 范围、设备码登录、排除的工具）和技能目录合并进 Hermes 的 `config.yaml`，保留备份，可以重复运行 | `hermes mcp add` 没有设置 OAuth 范围、登录方式和排除工具的参数，而且添加时就要连接服务器 |
+| `pagentos board-login` | 获取实例管理员的 board key，供 `apply` 在 authenticated 模式下使用 | Paperclip CLI 的 `auth login` 需要 Node 24，开发机的宿主机运行不了（ADR-0007） |
+| `pagentos backup / restore / drill` 与 `scripts/paperclip-db.mjs` | 把 Paperclip 数据库、实例文件、仓库、`pagentos.yaml` 和 `hermes backup` 合成一份带校验和的备份；恢复到新数据目录；演练 | Paperclip 没有恢复命令（只有 `@paperclipai/db` 的 `runDatabaseRestore` 函数）；`db:backup` 命令在数据库端口偏移时会备份另一个实例；需要把两个项目的备份编排成一次迁移 |
+| `scripts/setup.sh` | 新机器上按顺序部署和配置，只在需要人确认的地方停下 | 两个项目各有安装方式，要按依赖顺序串起来 |
+| Hermes 技能 `paperclip-work`、代理指令 `paperclip/agents/*/AGENTS.md` | 规定 Hermes 怎么写任务、怎么依据记录汇报；Codex 怎么交付并挂上评审阶段；QA Reviewer 怎么验收 | 是两个系统原生的扩展机制（技能、托管指令），本身不是代码 |
 
-Integration Layer 不保存任何持久业务状态：任务、运行、验收结论都在 Paperclip；Hermes 只保存对话和记忆。
+这些模块都不保存业务状态：任务、运行、评审决定在 Paperclip；对话和记忆在 Hermes；代理配置以本仓库为准。
 
 ## 6. 当前无法可靠实现（Phase 1 已知限制）
 
 | 限制 | 影响 | 处理 |
 |---|---|---|
-| `local_trusted` 下本机进程可隐式获得 board 权限，执行者可修改 `executionPolicy` 绕过评审 | 评审关卡只对"遵守指令"的 Agent 有效，不是安全边界 | `pagent report` 额外校验决定者是验收器、验收文档作者未被篡改；硬隔离（独立 OS 用户/容器/远程 Linux + `authenticated` 模式）放到 Phase 2 |
+| `local_trusted` 下本机进程可隐式获得 board 权限，执行者可修改 `executionPolicy` 绕过评审 | 评审关卡只对"遵守指令"的 Agent 有效，不是安全边界 | 2026-12-01 起所有机器用 `authenticated` 模式，隐式 board 权限不再存在；执行者仍能修改自己任务的执行策略（[security.md](security.md) 已知缺口 2）；硬隔离（独立 OS 用户/容器/远程 Linux）放到 Phase 2 |
 | Codex 订阅模式没有美元成本 | 成本指标只能标记 `unavailable` | 记录 token 与运行时长 |
 | 推送通知 | Hermes 不能被动收到完成事件 | Phase 1 轮询；Phase 2 评估插件或 WebSocket 转发 |
-| `idempotencyKey` 只保留 7 天 | 7 天后同一请求可能重复建任务 | 另有 48 小时同名开放任务检测；文档说明 |
+| `idempotencyKey` 只保留 7 天 | 7 天后同一请求可能重复建任务 | Hermes 只在超时重试时沿用同一个 `requestId`，重试发生在几分钟内；文档说明（[#30](https://github.com/GGGxie/PAgentOS/issues/30)） |
 | 服务器在 Agent 完成后、上报前崩溃 | 至少一次（at-least-once）执行，任务可能被重跑一次 | Paperclip 原生行为；验收器幂等 |
 | ~~Codex CLI 版本号 `0.162.0-alpha.17.2` 无法被适配器解析~~ | 已规避：改用 Paperclip 固定的 0.160.0（[#26](https://github.com/GGGxie/PAgentOS/issues/26)） | — |
 
@@ -162,7 +167,7 @@ Integration Layer 不保存任何持久业务状态：任务、运行、验收�
 
 | 发现 | 影响 | 处理 |
 |---|---|---|
-| 新建代理先进入 `paused / verifying`，Paperclip 运行 harness 检查（Codex 会实际调用一次）；检查失败（未登录）后自动验证暂停，代理不可分配任务 | Codex 登录前无法委派 | 登录后重新运行 `pagent bootstrap`，它会调用 `POST /api/agents/:id/lifecycle/retry` |
+| 新建代理先进入 `paused / verifying`，Paperclip 运行 harness 检查（Codex 会实际调用一次）；检查失败（未登录）后自动验证暂停，代理不可分配任务 | Codex 登录前无法委派 | 登录后重新运行 `bin/pagentos apply`（当时是 `pagent bootstrap`），它会调用 `POST /api/agents/:id/lifecycle/retry` |
 | 代理 key 在心跳运行之外可以创建任务、写文档、读取运行记录，但不能 `PATCH` 任务或评论（403 "Cross-issue writes need a run"） | 不能采用 backlog → todo 两步委派；代理 key 不能取消任务 | `delegate` 直接以 `todo` 创建；`cancel` 使用 board key |
 | 代理 key 不能设置 `responsibleUserId`（422），但 Paperclip 会从 key 的创建者推导（`local-board`） | 评审轮次用尽后的人工升级可用 | 不再发送该字段 |
 | `GET /api/issues/:id/runs` 的条目字段为 `runId`（不是 `id`），并带 `logBytes` | 报告需要兼容 | `report.py` 已处理 |

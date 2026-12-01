@@ -40,3 +40,5 @@
 - 引入远程 Linux 执行环境时，改用官方 Docker 镜像或服务安装（`paperclipai onboard --install-service`）。
 
 2026-11-30：开发机（多人共用的 Linux，glibc 2.17，Node 24 无法运行）改用官方 Docker 镜像部署，见 [ADR-0007](0007-container-deployment.md)。本 ADR 仍适用于 Mac 上的开发环境。
+
+2026-12-01（[ADR-0008](0008-twin-and-work-tool.md)）：宿主机安装改为 authenticated + private 模式（只监听 `127.0.0.1`，`PAPERCLIP_PUBLIC_URL=http://localhost:<端口>`），Assistant MCP 需要这个模式。Paperclip 实例、仓库、worktree 和 Codex 移到数据目录 `~/pagentos-data`，`.runtime/` 只保留 Node、npm 缓存和本机凭证。项目内 Node 和固定版本 npm 包的做法不变。旧的 `.runtime/paperclip` 实例不再使用，也不会被修改。
