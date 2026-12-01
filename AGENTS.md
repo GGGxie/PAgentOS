@@ -59,7 +59,7 @@ for d in ../upstream/paperclip ../upstream/hermes-agent; do git -C "$d" sparse-c
 - 每次修改后运行 `uv run pytest -q`；涉及 Paperclip 行为的改动还要运行集成测试。
 - 写请求不要自动重试；依赖 Paperclip 幂等 key 重放。
 - 子进程使用 argv 列表，不经过 shell。
-- 验收逻辑只能基于确定性信号（退出码、文件路径），不要引入 LLM 判断。
+- 验收由 Paperclip 里的 QA Reviewer 代理完成（ADR-0008）；它的通过评论必须写出验收命令、退出码和输出摘要。
 - 报告中拿不到的数据标记 `unavailable`，不要估算。
 - 不要修改 `.runtime/`、`~/.hermes`、`~/.codex`；不要提交任何凭证。
 - 不要修改 `../upstream/` 下的上游源码，也不要把上游代码复制进本仓库。

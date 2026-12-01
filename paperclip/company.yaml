@@ -1,0 +1,27 @@
+# Paperclip 的期望配置，由 `bin/pagentos apply` 同步到 Paperclip（ADR-0008）。
+# 仓库是唯一依据：在 Paperclip 里改动的代理配置和指令，下次 apply 时会被覆盖回这里的版本。
+# 只放能公开的内容。私有项目和模型网关写在数据目录的 pagentos.yaml（见 paperclip/pagentos.example.yaml）。
+
+company:
+  name: Personal Agent OS
+  description: Personal agent control plane. Hermes delegates work through the Assistant MCP connection.
+
+# 实例级实验开关（存在 Paperclip 数据库里，apply 只打开、不关闭）
+experimental:
+  enableIsolatedWorkspaces: true   # 项目的 git worktree 隔离
+  enablePublicMcp: true            # Assistant MCP，Hermes 通过它连接
+
+# 代理，按顺序创建；目录在 paperclip/agents/<名称>/
+agents:
+  - qa-reviewer
+  - codex-engineer
+
+# Codex Engineer 和 QA Reviewer 共用的模型网关 key 存成这个名字的 Paperclip secret
+codexGatewaySecret: pagentos-codex-gateway-key
+
+# 项目：repo 是数据目录下的相对路径，或绝对路径
+projects:
+  - name: sample-app
+    repo: repos/sample-app
+    baseRef: main
+    description: MVP 测试仓库（本地 git，没有远端，包含故意保留的 Bug）。

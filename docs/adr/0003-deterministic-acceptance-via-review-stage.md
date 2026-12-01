@@ -1,6 +1,6 @@
 # ADR-0003：用 Paperclip 评审阶段 + process 代理实现确定性验收
 
-- 状态：Accepted
+- 状态：Superseded by [ADR-0008](0008-twin-and-work-tool.md)（2026-12-01：验收改由 Paperclip 里的 QA Reviewer 代理完成，确定性验收器删除）
 - 日期：2026-11-27
 
 ## 决策背景

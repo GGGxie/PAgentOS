@@ -1,0 +1,19 @@
+# Codex Engineer：在任务的 git worktree 里写代码，做完后交给 QA Reviewer（ADR-0008）。
+# apply 会补上本机相关的字段：command（数据目录里固定版本的 codex）、模型网关（model、extraArgs、env）。
+name: Codex Engineer
+role: engineer
+title: Coding agent (OpenAI Codex CLI, sandboxed git worktree)
+capabilities: Implements code changes and runs tests inside an isolated git worktree, then hands the task to QA Reviewer.
+adapterType: codex_local
+# legacy runner + CLI 引擎才能保留 Codex 的沙箱（ADR-0004）；auto 在 macOS 上会被改成 paperclip_runner
+runner: legacy
+adapterConfig:
+  engine: cli
+  dangerouslyBypassApprovalsAndSandbox: false
+  timeoutSec: 1800
+  graceSec: 20
+runtimeConfig:
+  heartbeat:
+    enabled: false
+    wakeOnDemand: true
+    maxConcurrentRuns: 1

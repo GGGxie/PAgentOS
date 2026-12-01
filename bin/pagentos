@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# pagentos 启动脚本：使用项目 .venv，不依赖 PATH 中的 uv 或 python。
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PAGENTOS_HOME="$ROOT"
+PY="$ROOT/.venv/bin/python"
+if [ ! -x "$PY" ]; then
+  echo '{"ok": false, "error": {"message": "pagentos is not installed: run `uv sync` in '"$ROOT"'"}}'
+  exit 1
+fi
+exec "$PY" -m pagentos.cli "$@"

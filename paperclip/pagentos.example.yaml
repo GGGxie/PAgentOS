@@ -1,0 +1,14 @@
+# 本机的私有配置示例。复制到数据目录：cp paperclip/pagentos.example.yaml ~/pagentos-data/pagentos.yaml
+# 这个文件不进仓库，会随数据目录一起备份和迁移。不要在这里写任何 key。
+
+# 公司提供的 OpenAI 兼容模型网关（Responses API）。不写时 Codex 使用自己的登录。
+# key 只在第一次或轮换时提供：bin/pagentos apply --codex-api-key-file <权限 600 的文件>
+codexGateway:
+  baseUrl: https://llm-gateway.example.com/v1
+  model: gpt-5-codex
+
+# 私有项目：仓库先 clone 到数据目录，例如 git clone <地址> ~/pagentos-data/repos/my-service
+projects:
+  - name: my-service
+    repo: repos/my-service
+    baseRef: main          # 不写时用仓库当前的分支

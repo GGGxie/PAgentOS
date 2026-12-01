@@ -1,6 +1,6 @@
 # ADR-0002：Hermes 通过 Skill + pagent CLI 操作 Paperclip
 
-- 状态：Accepted
+- 状态：Superseded by [ADR-0008](0008-twin-and-work-tool.md)（2026-12-01：Hermes 改用 Paperclip 内置的 Assistant MCP，pagent CLI 删除）
 - 日期：2026-11-27
 
 ## 决策背景
