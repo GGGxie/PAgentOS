@@ -11,7 +11,8 @@
 #   --isolation container    Docker 部署选了 ADR-0007 的方案 B 时
 #
 # Mac：宿主机安装（scripts/paperclip.sh）。Linux：Docker 部署（scripts/docker-setup.sh，docker 需要 sudo）。
-# 两者都是 authenticated 模式，状态在数据目录（PAGENTOS_DATA_DIR，默认 ~/pagentos-data）。
+# 两者都是 authenticated 模式。宿主机安装的全部状态在数据目录（PAGENTOS_DATA_DIR，默认 ~/pagentos-data）；
+# Docker 部署的 Paperclip 实例（数据库、secret 主密钥等）在 Docker 数据卷里，仓库、worktree、codex 在数据目录。
 #
 # 步骤：
 #   1. uv sync
@@ -28,7 +29,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 PAGENTOS="$ROOT/bin/pagentos"
 PY="$ROOT/.venv/bin/python"
 HERMES_INSTALL="curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"
-YES=0 SKIP_HERMES=0 RESTORE="" KEY_FILE="" ISOLATION="" RESTORED=0
+YES=0 SKIP_HERMES=0 RESTORE="" KEY_FILE="" ISOLATION=""
 
 die() { echo "setup: $*" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$*" >&2; }
@@ -61,7 +62,7 @@ while [ $# -gt 0 ]; do
     --restore) RESTORE="$(cd "${2:?--restore needs a backup directory}" && pwd -P)"; shift ;;
     --codex-api-key-file) KEY_FILE="${2:?--codex-api-key-file needs a file}"; shift ;;
     --isolation) ISOLATION="${2:?--isolation needs a value}"; shift ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) die "unknown option $1 (see scripts/setup.sh --help)" ;;
   esac
   shift
@@ -100,7 +101,6 @@ case "$(uname -s)" in
       else
         note "restoring $RESTORE into $DATA"
         "$PAGENTOS" restore "$RESTORE" --data-dir "$DATA" | show repos counts
-        RESTORED=1
       fi
     fi
     PAGENTOS_DATA_DIR="$DATA" "$ROOT/scripts/make-sample-repo.sh" >&2
@@ -192,11 +192,13 @@ else
     note "Hermes is missing or too old: the Hermes steps are skipped. Install or update it, then run scripts/setup.sh again."
   else
     H="$(hermes_bin)"
-    if [ "$RESTORED" = 1 ] && [ -f "$RESTORE/hermes-backup.zip" ] \
+    # 每次带 --restore 都询问：上一次运行可能在恢复之后、导入之前就停了
+    if [ -n "$RESTORE" ] && [ -f "$RESTORE/hermes-backup.zip" ] \
       && confirm "Import the Hermes backup into $HERMES_DIR (memory, sessions, skills; Hermes asks before overwriting files)?"; then
       "$H" import "$RESTORE/hermes-backup.zip"
     fi
-    CHANGED="$("$PAGENTOS" hermes-config --url "$URL" --dry-run | "$PY" -c 'import json,sys; r=json.load(sys.stdin); print(r.get("changed") if r.get("ok") else "error: " + str((r.get("error") or {}).get("message")))')"
+    # || true：hermes-config 失败时退出码非 0，set -e 会在这里直接退出，下面的 die 就打印不出原因
+    CHANGED="$("$PAGENTOS" hermes-config --url "$URL" --dry-run | "$PY" -c 'import json,sys; r=json.load(sys.stdin); print(r.get("changed") if r.get("ok") else "error: " + str((r.get("error") or {}).get("message")))' || true)"
     case "$CHANGED" in
       True)
         if confirm "Add the Paperclip connection and the paperclip-work skill to $HERMES_DIR/config.yaml (a backup copy is kept)?"; then

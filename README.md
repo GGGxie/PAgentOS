@@ -42,7 +42,7 @@ git clone https://github.com/GGGxie/PAgentOS.git && cd PAgentOS
 scripts/setup.sh
 ```
 
-`setup.sh` 可以重复运行，已完成的步骤会跳过。Mac 上是宿主机安装，Linux 开发机上是 Docker 部署（docker 需要 sudo）；两者都是 authenticated 模式，状态在数据目录 `~/pagentos-data`。它只在必须由人确认的地方停下：
+`setup.sh` 可以重复运行，已完成的步骤会跳过。Mac 上是宿主机安装，Linux 开发机上是 Docker 部署（docker 需要 sudo）；两者都是 authenticated 模式。宿主机安装的全部状态在数据目录 `~/pagentos-data`；Docker 部署的 Paperclip 实例（数据库、secret 主密钥等）在 Docker 数据卷里，仓库、worktree 和 codex 在数据目录（[#42](https://github.com/GGGxie/PAgentOS/issues/42) 评估把实例也移进数据目录）。它只在必须由人确认的地方停下：
 
 1. 第一次部署时，在浏览器里注册并认领 Paperclip 的管理员。
 2. 批准 board key（打印的链接）。
