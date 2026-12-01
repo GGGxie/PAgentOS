@@ -145,7 +145,12 @@ def test_backup_reports_what_it_leaves_out(root, data, tmp_path):
     (data / "pagentos.yaml").write_text(f"projects:\n  - name: elsewhere\n    repo: {tmp_path / 'code' / 'svc'}\n")
     result = run_backup(root, data, tmp_path / "backups")
     assert result["not_included"]["repos_outside_data_dir"] == [{"project": "elsewhere", "repo": str(tmp_path / "code" / "svc")}]
-    assert result["not_included"]["worktrees"] == str(data / "worktrees")
+    assert result["not_included"]["worktrees_with_uncommitted_changes"] == []
+
+    # an agent's change, not committed (Codex cannot commit in its sandbox)
+    (data / "worktrees" / "PER-1" / "fix.py").write_text("x = 1\n")
+    result = run_backup(root, data, tmp_path / "backups", now=bk.datetime(2026, 12, 2))
+    assert result["not_included"]["worktrees_with_uncommitted_changes"] == [str(data / "worktrees" / "PER-1")]
 
 
 @pytest.mark.parametrize("inside", ["checkout", "data"])

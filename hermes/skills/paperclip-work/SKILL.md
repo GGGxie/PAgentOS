@@ -51,7 +51,7 @@ Paperclip 是用户的工作工具：任务、执行和验收都在那里。你�
 | `todo`、`in_progress` | 正在进行 |
 | `in_review` | 在等 QA Reviewer 验收 |
 | `in_progress`，且最近有 QA Reviewer 的 "Changes requested:" 评论 | 验收没通过，Codex 正在按意见修改；转述评论里的原因 |
-| `done`，且 `executionState` 的最后决定是 approved，或者有 QA Reviewer 写的 "Approved:" 评论 | 验收通过。列出评论里的验收命令和退出码，提醒用户审阅分支后手动合并 |
+| `done`，且 `executionState` 的最后决定是 approved，或者有 QA Reviewer 写的 "Approved:" 评论 | 验收通过。列出评论里的验收命令和退出码；告诉用户改动还没有提交，在 Codex Engineer 交付说明里写的 worktree 中，由用户审阅后自己提交和合并 |
 | `done`，但没有 QA Reviewer 的通过记录 | **不是验收通过**：这个任务没有经过 QA，提醒用户检查 |
 | `in_review`，当前评审者是用户本人 | 多轮验收没通过，已经交给用户决定；给出最后一次退回的原因和任务链接 |
 | `blocked`、`cancelled` | 如实说明，附上原因 |

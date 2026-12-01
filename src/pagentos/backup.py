@@ -9,7 +9,8 @@ both projects:
   signing secrets (.env), the managed agent instructions, attachments, the agents' Codex homes. Without the
   database files, logs, locks and Paperclip's own automatic backups.
 - `repos.tar.gz`: `<data dir>/repos`, the projects' repositories with every branch. Worktrees are not in the
-  backup: work an agent has not committed stays on the old machine.
+  backup. Codex cannot commit in its sandbox, so an agent's changes stay uncommitted in its worktree until the
+  user commits them; the backup lists the worktrees that still have changes.
 - `pagentos.yaml`: this machine's private projects and model gateway, when present.
 - `hermes-backup.zip`: `hermes backup` of the user's Hermes, with --hermes.
 - `manifest.json`: versions, where the data came from, record counts, and the sha256 of every file.
@@ -188,6 +189,28 @@ def _outside_repos(root: Path, data_dir: Path) -> list[dict[str, str]]:
     return outside
 
 
+def _dirty_worktrees(data_dir: Path) -> list[str]:
+    """Linked worktrees of the repositories with changes nobody has committed yet. Codex cannot commit in its
+    sandbox, so an agent's work stays in its worktree until the user commits it; worktrees are not in the backup."""
+    dirty: list[str] = []
+    repos = data_dir / "repos"
+    if not repos.is_dir():
+        return dirty
+    for repo in sorted(p for p in repos.iterdir() if p.is_dir()):
+        try:
+            listing = git(repo, "worktree", "list", "--porcelain")
+        except (GitError, OSError):
+            continue
+        paths = [line[len("worktree "):] for line in listing.splitlines() if line.startswith("worktree ")]
+        for path in paths[1:]:  # the first entry is the repository's own working tree
+            try:
+                if Path(path).is_dir() and git(path, "status", "--porcelain").strip():
+                    dirty.append(path)
+            except (GitError, OSError):
+                continue
+    return dirty
+
+
 def _hermes_backup(dest: Path, run: Callable[..., subprocess.CompletedProcess]) -> None:
     hermes = shutil.which("hermes")
     if not hermes:
@@ -261,7 +284,8 @@ def backup(root: Path, data_dir: Path, to: Path, *, company_id: str | None = Non
         "repos": repo_names,
         "not_included": {
             "repos_outside_data_dir": _outside_repos(root, data_dir),
-            "worktrees": str(data_dir / "worktrees"),
+            # commit or merge what should be kept before moving to another machine
+            "worktrees_with_uncommitted_changes": _dirty_worktrees(data_dir),
             "machine_credentials": [".runtime/pagentos.env (board API key)", str(data_dir / "codex-home")],
         },
         "warning": "the backup holds Paperclip's secret master key: keep it private",

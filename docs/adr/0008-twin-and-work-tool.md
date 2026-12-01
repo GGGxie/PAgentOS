@@ -49,6 +49,16 @@
 - Assistant MCP 是实验功能；关闭开关后连接停止工作。
 - 每台机器第一次部署要在浏览器里确认三次：认领管理员、批准 board key、批准 MCP 连接。
 - 两台机器不能同时使用同一份 MCP 令牌，否则刷新令牌被重放，整个授权会被吊销。
+- 代理不能提交：Codex 的沙箱不允许写 `.git`（见下面的实现记录），改动留在任务的 worktree 里，由用户审阅后提交和合并。worktree 不在备份里，`backup` 会列出还有改动的 worktree。
+
+## 实现记录（2026-12-01）
+
+实现时发现的事实，以及据此做的调整：
+
+- `paperclipai db:backup` 只读实例配置里的数据库端口。配置的端口被占用时，服务器会把内嵌 PostgreSQL 换到下一个空闲端口，`db:backup` 就会备份另一个实例的数据库（在本机三个临时实例上实测）。所以 `backup` 改为调用它背后的 `runDatabaseBackup`（`scripts/paperclip-db.mjs`），端口从 `postmaster.pid` 读取，并确认它属于本实例。备份固定用 JavaScript 引擎，这样只用本仓库安装的 Node 就能恢复，不需要 psql。
+- Codex 的 workspace-write 沙箱不允许写 `.git`：在 linked worktree 里改文件可以，`git add` 报 `index.lock: Operation not permitted`（macOS，Codex 0.162.0-alpha 的 `codex sandbox`；固定的 0.160.0 还没有实测）。Codex Engineer 和 QA Reviewer 的指令改为不提交，QA 检查工作区里的改动。
+- Docker 部署的实例在数据卷里，Node 只在容器里，`backup` / `restore` 暂不支持，移到 [#42](https://github.com/GGGxie/PAgentOS/issues/42)。
+- drill 不启动 Paperclip 服务器：恢复出来的代理配置指向真实的仓库路径，启动后可能在这些路径上执行任务。
 
 ## 重新评估的条件
 
