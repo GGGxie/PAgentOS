@@ -119,19 +119,6 @@ def test_hermes_must_be_installed_first(tmp_path):
         configure_hermes(ROOT, tmp_path / "missing", MCP_URL)
 
 
-def test_the_old_pagent_delegate_link_is_removed_but_other_links_stay(hermes_home, tmp_path):
-    skills = hermes_home / "skills" / "pagentos"
-    skills.mkdir(parents=True)
-    (skills / "pagent-delegate").symlink_to(ROOT / "integrations" / "hermes" / "skills" / "pagent-delegate")
-    other = hermes_home / "skills" / "mine"
-    other.mkdir()
-    (other / "tool").symlink_to(tmp_path)
-
-    result = configure_hermes(ROOT, hermes_home, MCP_URL)
-    assert result["removed_old_skill_link"] == str(skills / "pagent-delegate")
-    assert not skills.exists() and (other / "tool").is_symlink()
-
-
 def test_the_mcp_address_is_the_resource_paperclip_announces():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/.well-known/oauth-protected-resource/mcp/paperclip"

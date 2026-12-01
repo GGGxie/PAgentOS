@@ -29,8 +29,6 @@ from .paperclip import PaperclipClient, PaperclipError
 
 SNIPPET = Path("hermes") / "config.yaml"
 SERVER = "paperclip"
-# Left by the removed integrations/hermes/setup-profile.sh (ADR-0002).
-OLD_SKILL_LINK = Path("skills") / "pagentos" / "pagent-delegate"
 RESOURCE_METADATA = "/.well-known/oauth-protected-resource/mcp/paperclip"
 
 
@@ -129,37 +127,27 @@ def configure_hermes(root: Path, hermes_home: Path, mcp_url: str, *, dry_run: bo
         raise ConfigError(f"{path} does not contain a mapping")
     snippet = render_snippet(root, mcp_url)
     merged = merge(config, snippet)  # validates the existing sections and tells whether anything changes
-    old_link = hermes_home / OLD_SKILL_LINK
-    stale_link = old_link.is_symlink() and os.readlink(old_link).startswith(str(root))
     result: dict[str, Any] = {
         "config": str(path),
         "changed": merged != config,
         "mcp_url": mcp_url,
         "skills_dir": str(root / "hermes" / "skills"),
-        "removed_old_skill_link": str(old_link) if stale_link else None,
         "dry_run": dry_run,
     }
-    if dry_run:
+    if dry_run or not result["changed"]:
         return result
-    if result["changed"]:
-        if path.exists():
-            stamp = (now or datetime.now()).strftime("%Y%m%d%H%M%S")
-            backup = path.with_name(f"config.yaml.bak-{stamp}")
-            shutil.copy2(path, backup)
-            result["backup"] = str(backup)
-        new_text = merge_document(text, snippet)
-        if yaml.safe_load(new_text) != merged:  # the in-place edit must say exactly what `merge` says
-            raise ConfigError(f"could not merge into {path} without changing other content; nothing was written")
-        mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
-        tmp = path.with_name(".config.yaml.pagentos-tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(new_text)
-        os.replace(tmp, path)
-    if stale_link:
-        old_link.unlink()
-        try:
-            old_link.parent.rmdir()
-        except OSError:
-            pass  # the directory holds other skills
+    new_text = merge_document(text, snippet)
+    if yaml.safe_load(new_text) != merged:  # the in-place edit must say exactly what `merge` says
+        raise ConfigError(f"could not merge into {path} without changing other content; nothing was written")
+    if path.exists():
+        stamp = (now or datetime.now()).strftime("%Y%m%d%H%M%S")
+        backup = path.with_name(f"config.yaml.bak-{stamp}")
+        shutil.copy2(path, backup)
+        result["backup"] = str(backup)
+    mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
+    tmp = path.with_name(".config.yaml.pagentos-tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(new_text)
+    os.replace(tmp, path)
     return result
