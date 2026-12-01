@@ -1,0 +1,25 @@
+# 合并进 Hermes 的 config.yaml 的片段（bin/pagentos hermes-config，ADR-0008）。
+# {{paperclip_mcp_url}} 和 {{pagentos_home}} 在合并时换成本机的值。只合并下面两项，其余配置保持不变。
+mcp_servers:
+  paperclip:
+    url: "{{paperclip_mcp_url}}"
+    auth: oauth
+    oauth:
+      # 设备码登录：不需要本机回调端口，也不需要 Paperclip 去外网获取 Hermes 的客户端描述文件
+      flow: device
+      # 不申请 paperclip:configure：Hermes 不能修改代理、指令、项目和技能，这些由本仓库管理
+      scope: "paperclip:read paperclip:write offline_access"
+    tools:
+      # 需要 paperclip:configure 的工具，不注册给模型
+      exclude:
+        - paperclip_update_agent
+        - paperclip_update_agent_instructions
+        - paperclip_create_project
+        - paperclip_update_project
+        - paperclip_set_project_repositories
+        - paperclip_create_skill
+        - paperclip_update_skill
+        - paperclip_write_skill_file
+skills:
+  external_dirs:
+    - "{{pagentos_home}}/hermes/skills"

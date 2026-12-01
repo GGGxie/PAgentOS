@@ -34,7 +34,6 @@ from .config import (
 from .paperclip import PaperclipClient, PaperclipError, items
 
 UNAVAILABLE = "unavailable"
-MCP_PATH = "/mcp/paperclip"
 
 
 def _emit(payload: dict[str, Any], code: int = 0) -> int:
@@ -74,6 +73,17 @@ def _board_key(mode: str | None, settings: Settings, env_file: Path, checker: An
         raise ConfigError(f"the board API key ({where}) was rejected by {settings.api_url} (keys expire after 30 days; "
                           "run `bin/pagentos board-login` again)")
     return settings.board_api_key
+
+
+def _announced_mcp_url(api_url: str) -> str:
+    """The Assistant MCP address Hermes must use, or `unavailable` while the connection is not offered."""
+    from .hermes import discover_mcp_url
+
+    try:
+        with PaperclipClient(api_url) as anonymous:
+            return discover_mcp_url(anonymous)
+    except ConfigError:
+        return UNAVAILABLE
 
 
 def _settings(args: argparse.Namespace) -> Settings:
@@ -140,7 +150,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
         "data_dir": str(data_dir),
         "company_id": result.company_id,
         "paperclip_ui": board.origin,
-        "mcp_url": board.origin + MCP_PATH,
+        "mcp_url": _announced_mcp_url(settings.api_url),
         "changes": result.changes,
         "drift": result.drift,
         "agents": agents,
@@ -166,13 +176,36 @@ def cmd_info(args: argparse.Namespace) -> int:
         "deployment_mode": mode or UNAVAILABLE,
         "version": health.get("version") or UNAVAILABLE,
         "paperclip_ui": board.origin,
-        "mcp_url": board.origin + MCP_PATH,
+        "mcp_url": _announced_mcp_url(settings.api_url),
         "experimental": {k: flags.get(k) for k in ("enableIsolatedWorkspaces", "enablePublicMcp")},
         "agents": [{k: a.get(k) for k in ("name", "status", "adapterType", "lifecycleState", "lifecycleError")}
                    for a in agents if a.get("status") not in ("archived", "terminated")],
         "projects": [{"name": p.get("name"), "repo_path": (p.get("primaryWorkspace") or {}).get("cwd") or UNAVAILABLE}
                      for p in projects if not p.get("archivedAt")],
     })
+
+
+def cmd_hermes_config(args: argparse.Namespace) -> int:
+    """Connect the user's Hermes to Paperclip's Assistant MCP. Changes a Hermes profile: run by the user."""
+    from .hermes import configure_hermes, default_hermes_home, discover_mcp_url
+
+    settings = _settings(args)
+    if args.mcp_url:
+        mcp_url = check_api_url(args.mcp_url)
+    else:
+        with PaperclipClient(settings.api_url) as anonymous:
+            mcp_url = discover_mcp_url(anonymous)
+    hermes_home = Path(args.hermes_home).expanduser().resolve() if args.hermes_home else default_hermes_home()
+    result = configure_hermes(project_root(), hermes_home, mcp_url, dry_run=args.dry_run)
+    # A named profile lives in ~/.hermes/profiles/<name> and is selected with `hermes -p <name>`.
+    profile = ["-p", hermes_home.name] if hermes_home.parent.name == "profiles" else []
+    result["next_steps"] = [] if args.dry_run else [
+        " ".join(["hermes", *profile, "mcp", "login", "paperclip", "--flow", "device"])
+        + "  # open the printed address in a browser signed in to Paperclip and approve",
+        "hermes gateway restart  # the running gateway (Feishu) loads the new tools and skill",
+        " ".join(["hermes", *profile, "mcp", "test", "paperclip"]),
+    ]
+    return _emit({"ok": True, **result})
 
 
 LOGIN_POLL_SEC = 2.0
@@ -270,6 +303,14 @@ def build_parser() -> argparse.ArgumentParser:
     i = sub.add_parser("info", help="read-only summary: mode, experimental settings, agents, projects")
     i.add_argument("--url", help="Paperclip address when it is not the saved one")
     i.set_defaults(func=cmd_info)
+
+    h = sub.add_parser("hermes-config", help="connect Hermes to Paperclip: merge hermes/config.yaml into a Hermes profile "
+                                             "(changes ~/.hermes: run it yourself)")
+    h.add_argument("--url", help="Paperclip address when it is not the saved one")
+    h.add_argument("--hermes-home", help="Hermes profile directory (default: $HERMES_HOME or ~/.hermes)")
+    h.add_argument("--mcp-url", help="Assistant MCP address (default: the one Paperclip announces)")
+    h.add_argument("--dry-run", action="store_true", help="report what would change without writing")
+    h.set_defaults(func=cmd_hermes_config)
 
     bl = sub.add_parser("board-login", help="get a board API key of an instance admin (authenticated Paperclip), approved in the browser")
     bl.add_argument("--url", help="Paperclip address when it is not http://127.0.0.1:3100; saved")
