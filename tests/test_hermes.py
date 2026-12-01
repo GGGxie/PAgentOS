@@ -60,6 +60,35 @@ def test_the_snippet_is_merged_and_everything_else_is_kept(hermes_home):
     assert (hermes_home / "config.yaml").stat().st_mode & 0o777 == 0o600
 
 
+COMMENTED = """\
+# Hermes configuration: comments like these must survive the merge
+model:
+  default: "some-model"   # the company gateway
+mcp_servers:
+  github:
+    command: npx
+    args: ["-y", "server-github"]
+# skills
+skills:
+  creation_nudge_interval: 15
+"""
+
+
+def test_comments_order_and_quoting_of_the_rest_are_kept(tmp_path):
+    home = tmp_path / "hermes-home"
+    home.mkdir()
+    (home / "config.yaml").write_text(COMMENTED)
+    configure_hermes(ROOT, home, MCP_URL)
+    text = (home / "config.yaml").read_text()
+    for line in ("# Hermes configuration: comments like these must survive the merge",
+                 'default: "some-model"   # the company gateway', 'args: ["-y", "server-github"]', "# skills"):
+        assert line in text
+    assert text.index("model:") < text.index("mcp_servers:") < text.index("skills:")
+    config = yaml.safe_load(text)
+    assert config["mcp_servers"]["paperclip"]["oauth"]["flow"] == "device"
+    assert config["skills"] == {"creation_nudge_interval": 15, "external_dirs": [f"{ROOT}/hermes/skills"]}
+
+
 def test_a_second_run_changes_nothing(hermes_home):
     configure_hermes(ROOT, hermes_home, MCP_URL, now=datetime(2026, 12, 1, 8, 0, 0))
     before = (hermes_home / "config.yaml").read_text()
