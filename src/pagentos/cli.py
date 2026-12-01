@@ -208,6 +208,38 @@ def cmd_hermes_config(args: argparse.Namespace) -> int:
     return _emit({"ok": True, **result})
 
 
+def cmd_backup(args: argparse.Namespace) -> int:
+    from .backup import backup
+
+    settings = _settings(args)
+    root = project_root()
+    data_dir = resolve_data_dir(settings, root)
+    return _emit({"ok": True, **backup(root, data_dir, Path(args.to), company_id=settings.company_id, hermes=args.hermes)})
+
+
+def cmd_restore(args: argparse.Namespace) -> int:
+    """Restore a backup on a new machine. The board API key is not in the backup: board-login again afterwards."""
+    from .backup import restore
+
+    settings = _settings(args)
+    root = project_root()
+    data_dir = resolve_data_dir(settings, root)
+    result = restore(root, Path(args.source), data_dir)
+    settings.data_dir = str(data_dir)
+    settings.api_url = result.pop("api_url")
+    settings.company_id = result.pop("company_id")
+    env_file = default_env_file()
+    write_env_file(env_file, settings.as_env())
+    return _emit({"ok": True, **result, "paperclip_api_url": settings.api_url, "env_file": str(env_file)})
+
+
+def cmd_drill(args: argparse.Namespace) -> int:
+    from .backup import drill
+
+    report = drill(project_root(), Path(args.source))
+    return _emit(report, 0 if report["ok"] else 1)
+
+
 LOGIN_POLL_SEC = 2.0
 
 
@@ -315,6 +347,24 @@ def build_parser() -> argparse.ArgumentParser:
     bl = sub.add_parser("board-login", help="get a board API key of an instance admin (authenticated Paperclip), approved in the browser")
     bl.add_argument("--url", help="Paperclip address when it is not http://127.0.0.1:3100; saved")
     bl.set_defaults(func=cmd_board_login)
+
+    b = sub.add_parser("backup", help="back up Paperclip (database and instance files), the data directory's repositories "
+                                      "and pagentos.yaml, optionally Hermes; Paperclip must be running (host install)")
+    b.add_argument("--to", required=True, metavar="DIR",
+                   help="where to create pagentos-<time>/: a private place outside the checkout and the data directory")
+    b.add_argument("--hermes", action="store_true", help="also run `hermes backup` (memory, sessions, skills and config of Hermes)")
+    b.add_argument("--data-dir", help="data directory (default: the saved one, else ~/pagentos-data)")
+    b.set_defaults(func=cmd_backup)
+
+    r = sub.add_parser("restore", help="restore a backup into a data directory without a Paperclip instance (a new machine)")
+    r.add_argument("source", metavar="BACKUP", help="a pagentos-<time>/ directory written by backup")
+    r.add_argument("--data-dir", help="data directory (default: the saved one, else ~/pagentos-data); saved")
+    r.set_defaults(func=cmd_restore)
+
+    d = sub.add_parser("drill", help="prove that a backup restores: temporary database and directories, the running "
+                                     "instance is not touched")
+    d.add_argument("source", metavar="BACKUP", help="a pagentos-<time>/ directory written by backup")
+    d.set_defaults(func=cmd_drill)
     return p
 
 
