@@ -1,0 +1,7 @@
+{
+  "folders": [
+    { "name": "PAgentOS", "path": "." },
+    { "name": "upstream-paperclip（只读）", "path": "../upstream/paperclip" },
+    { "name": "upstream-hermes-agent（只读）", "path": "../upstream/hermes-agent" }
+  ]
+}

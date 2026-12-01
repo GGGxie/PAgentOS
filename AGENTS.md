@@ -16,6 +16,7 @@
 - `integrations/hermes/`：Hermes Skill 与 profile 脚本
 - `docs/`：规格、架构、安全、部署、ADR
 - `tasks/plan.md`：实施计划、依赖、风险与 Issue 索引（不记录任务状态）
+- `pagentos.code-workspace`：多根工作区，同时打开本仓库和 `../upstream/` 下的上游只读源码（见"上游源码"）
 
 ## 任务追踪
 
@@ -36,6 +37,23 @@ PAGENT_IT=1 uv run pytest -q -m integration       # 真实 Paperclip 集成测�
 bin/pagent --help
 ```
 
+## 上游源码（只读）
+
+`../upstream/` 下是与部署版本一致的 Paperclip、Hermes 源码浅克隆，用 `pagentos.code-workspace` 和本仓库一起打开，只用于查阅（[#35](https://github.com/GGGxie/PAgentOS/issues/35)）。`docs/capability-gap.md` 里 `paperclip:路径:行号` 形式的引用对应 `../upstream/paperclip`。
+
+```bash
+# 在本仓库根目录执行
+mkdir -p ../upstream
+git clone --depth 1 --branch v2026.1117.0 https://github.com/paperclipai/paperclip ../upstream/paperclip   # 与 deploy/paperclip/package.json 同版本
+git clone --depth 1 "file://$HOME/.hermes/hermes-agent" ../upstream/hermes-agent   # 与本机运行的 Hermes 同一提交；只读取 ~/.hermes
+# 隐藏上游自带的 AGENTS.md、CLAUDE.md，避免被当成本工作区的规则；需要时用 git -C <目录> show HEAD:<路径> 查看
+for d in ../upstream/paperclip ../upstream/hermes-agent; do git -C "$d" sparse-checkout set --no-cone '/*' '!AGENTS.md' '!CLAUDE.md'; done
+```
+
+- 部署的版本变化后，删除对应目录，重新执行上面的命令。
+- 误改了副本时，用 `git -C <目录> status` 查看，`git -C <目录> restore .` 还原。
+- 发现上游缺口需要改代码时，先开 Issue 说明，不要直接改副本。
+
 ## 规则
 
 - 每次修改后运行 `uv run pytest -q`；涉及 Paperclip 行为的改动还要运行集成测试。
@@ -44,5 +62,6 @@ bin/pagent --help
 - 验收逻辑只能基于确定性信号（退出码、文件路径），不要引入 LLM 判断。
 - 报告中拿不到的数据标记 `unavailable`，不要估算。
 - 不要修改 `.runtime/`、`~/.hermes`、`~/.codex`；不要提交任何凭证。
+- 不要修改 `../upstream/` 下的上游源码，也不要把上游代码复制进本仓库。
 - 不要合并或推送代理分支。
 - 文档与注释使用中文；代码标识符使用英文。
