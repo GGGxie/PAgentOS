@@ -111,7 +111,6 @@ case "$(uname -s)" in
     else
       "$ROOT/scripts/paperclip.sh" start
     fi
-    INVITE_HINT="the invite address in $(sed -n 's/^PAPERCLIP_HOME=//p' <<<"$ENV_OUT")/paperclip.log"
     ;;
   Linux)
     [ -z "$RESTORE" ] || die "--restore is not supported for the Docker deployment yet (https://github.com/GGGxie/PAgentOS/issues/42)"
@@ -144,7 +143,6 @@ deploy/docker/docker-compose.yml (docs/adr/0007-container-deployment.md), then r
 (with --isolation container for B)"
       fi
     fi
-    INVITE_HINT="the invite address in: sudo docker logs $CONTAINER"
     ;;
   *) die "unsupported system $(uname -s)" ;;
 esac
@@ -155,8 +153,7 @@ for _ in $(seq 1 90); do [ -n "$(health_field status)" ] && break; sleep 2; done
 
 step "3. Instance admin"
 if [ "$(health_field bootstrapStatus)" = "bootstrap_pending" ]; then
-  note "Open http://localhost:$PORT in a browser, sign up, and claim the instance as its first admin"
-  note "(or open $INVITE_HINT). Waiting ..."
+  note "Open http://localhost:$PORT in a browser, sign up, and claim the instance as its first admin. Waiting ..."
   until [ "$(health_field bootstrapStatus)" != "bootstrap_pending" ]; do sleep 3; done
 fi
 note "the instance has an admin"

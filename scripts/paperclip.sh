@@ -137,7 +137,8 @@ cmd_check_install() {
   "$pg" --version >/dev/null 2>&1 || { echo "the embedded PostgreSQL does not run ($pg): run scripts/paperclip.sh install" >&2; return 1; }
   codex="$(bundled_codex)"
   [ -n "$codex" ] && "$codex" --version >/dev/null 2>&1 || { echo "the pinned codex is missing: run scripts/paperclip.sh install" >&2; return 1; }
-  echo "Paperclip $have, $("$pg" --version), $("$codex" --version)"
+  # codex 在 CODEX_HOME 还不存在时会在 stderr 打一条警告，这里只要版本号
+  echo "Paperclip $have, $("$pg" --version 2>/dev/null), $("$codex" --version 2>/dev/null)"
 }
 
 cmd_install() {
