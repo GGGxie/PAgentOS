@@ -14,7 +14,6 @@
 #
 # 状态在数据目录（PAGENTOS_DATA_DIR，默认 ~/pagentos-data）：Paperclip 实例在 paperclip/，Codex 在 bin/ 和
 # codex-home/。仓库的 .runtime/ 只放可重建的东西（Node、npm 缓存）和本机凭证 pagentos.env。
-# 旧版放在 .runtime/paperclip 的 local_trusted 实例不再使用，也不会被修改。
 #
 # 端口：默认取实例配置中的端口（首次为 3100）。PORT=<端口> 启动时改用该端口并写入实例配置，
 # 之后用 bin/pagentos apply --url http://127.0.0.1:<端口> 更新本机配置。
@@ -263,5 +262,5 @@ case "${1:-}" in
   stop) cmd_stop ;;
   status) cmd_status ;;
   env) cmd_env ;;
-  *) sed -n '2,21p' "$0"; exit 2 ;;
+  *) sed -n '2,20p' "$0"; exit 2 ;;
 esac

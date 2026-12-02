@@ -110,8 +110,6 @@ hermes mcp login paperclip --flow device
 
 同时清除 `OPENAI_API_KEY`、`CODEX_API_KEY`、`ANTHROPIC_*`、`PAPERCLIP_API_URL`、`PAPERCLIP_API_KEY` 和全部 `PAGENTOS_*`。Paperclip 会把环境中的 `PAPERCLIP_API_URL` 当作交给代理的 API 地址，`PAGENTOS_*` 里有 board key，这些都不能从启动它的 shell 带进去。部署模式、地址和端口也会写进实例配置，所以直接运行 `paperclipai` 也不会回到 local_trusted。
 
-旧版放在 `.runtime/paperclip` 的 local_trusted 实例不再使用，也不会被修改；不再需要时可以自行删除。
-
 ### 端口
 
 Paperclip 遇到端口被占用时，会悄悄换到下一个空闲端口，而 `.runtime/pagentos.env` 里的地址不会跟着变。实测：IDE 把开发机上的 Paperclip 转发到本机 3100 后，本机实例启动在了 3102，命令连到了开发机。所以 `scripts/paperclip.sh start|run` 发现端口被占用时直接拒绝启动。换端口：
