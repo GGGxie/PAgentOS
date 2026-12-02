@@ -177,4 +177,5 @@ Paperclip 的 Codex 适配器把 `auth.json` 以**符号链接**方式放入受�
 | 2026-12-01 | `PATCH /agents/:id` 默认合并 `adapterConfig`，`replaceAdapterConfig: true` 才整体替换，null 不能删除字段；改适配器配置会重新触发 harness 检查 | `apply` 只在有差异时整体替换 |
 | 2026-12-01 | 恢复到另一个路径后，托管指令被报告为外部模式；切回 managed 后内容从修订记录恢复 | `apply` 自动切回 managed |
 | 2026-12-01 | `paperclipai db:backup` 只读配置里的数据库端口，端口偏移时备份另一个实例的数据库 | `backup` 调用 `runDatabaseBackup`，端口从 `postmaster.pid` 读取 |
-| 2026-12-01 | Codex workspace-write 沙箱里，linked worktree 的 `.git` 不可写，`git add` 报 `index.lock: Operation not permitted`（macOS，Codex 0.162.0-alpha 的 `codex sandbox`；0.160.0 未实测） | 代理不提交，改动留在 worktree 里 |
+| 2026-12-01 | Codex workspace-write 沙箱里，linked worktree 的 `.git` 不可写，`git add` 和 `git commit` 报 `index.lock: Operation not permitted`（macOS 上的 `codex sandbox`；Codex 0.162.0-alpha，2026-12-02 在固定的 0.160.0 上结果相同） | 代理不提交，改动留在 worktree 里 |
+| 2026-12-02 | 首次 `onboard --yes` 按 quickstart 配置（local_trusted）启动，不生成 bootstrap CEO 邀请，日志里没有邀请地址；authenticated + private 下，浏览器注册后可以直接认领管理员（`POST /api/bootstrap/claim`） | `setup.sh` 只提示在浏览器里注册并认领 |

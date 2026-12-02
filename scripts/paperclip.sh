@@ -38,7 +38,7 @@ esac
 
 export PAPERCLIP_HOME="$DATA/paperclip"
 export PAPERCLIP_INSTANCE_ID="pagentos"
-# start/stop 的 pid 和服务器输出（首次启动时的邀请链接也在这里），跟着数据目录走
+# start/stop 的 pid 和服务器输出，跟着数据目录走
 PIDFILE="$PAPERCLIP_HOME/paperclip.pid"
 LOGFILE="$PAPERCLIP_HOME/paperclip.log"
 

@@ -2,7 +2,8 @@
 
     PAGENTOS_IT=1 PAGENTOS_IT_URL=http://127.0.0.1:3197 uv run pytest -q -m integration
 
-Use a disposable instance in local_trusted mode (docs/deployment.md, "测试用的临时实例"): every run creates a
+Use a disposable instance in local_trusted mode (docs/deployment.md, "测试用的临时实例"), or a disposable
+authenticated one with PAGENTOS_IT_BOARD_KEY set to an instance admin's board key: every run creates a
 company named pagentos-it-<time> with the repository's agents and a project bound to a fresh repository in a
 temporary data directory. Proves the API behaviors apply relies on: the agents keep their runner, sandbox
 setting and managed instructions; a second apply writes nothing; an instruction edit in Paperclip is

@@ -89,7 +89,7 @@ sequenceDiagram
 
 **汇报只依据记录。** `paperclip-work` 技能规定：只有 `done` 且有 QA Reviewer 的通过记录（评审决定为 approved 或 "Approved:" 评论）才能说"验收通过"；`done` 但没有通过记录时，明确告诉用户这个任务没有经过 QA。
 
-**没有合并路径。** Paperclip 不推送；Codex 的沙箱只能写 worktree 的文件，不能写 `.git`，所以也不能提交（2026-12-01 在 macOS 上用 Codex 0.162.0-alpha 的 `codex sandbox` 实测：在 linked worktree 里改文件可以，`git add` 报 `index.lock: Operation not permitted`；固定的 0.160.0 还没有实测）；测试仓库没有远端；QA Reviewer 按指令只读。改动留在 worktree 里，由用户审阅后自己提交和合并。
+**没有合并路径。** Paperclip 不推送；Codex 的沙箱只能写 worktree 的文件，不能写 `.git`，所以也不能提交（在 macOS 上用 `codex sandbox` 实测，Codex 0.162.0-alpha 于 2026-12-01，固定的 0.160.0 于 2026-12-02：在 linked worktree 里改文件可以，`git add` 和 `git commit` 报 `index.lock: Operation not permitted`）；测试仓库没有远端；QA Reviewer 按指令只读。改动留在 worktree 里，由用户审阅后自己提交和合并。
 
 **数据可迁移。** `bin/pagentos backup` 把 Paperclip 数据库、实例文件（含 secret 主密钥和托管指令）、`repos/`、`pagentos.yaml` 和可选的 `hermes backup` 写进一个权限 700 的目录，附带校验和与数据量；`drill` 把数据库恢复到临时的 PostgreSQL 并比对数据量，不碰运行中的实例；`restore` 只写入还不存在的东西，之后 `apply` 把路径绑定到新机器。
 
