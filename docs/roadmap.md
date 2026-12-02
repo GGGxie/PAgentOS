@@ -14,7 +14,7 @@
 | Hermes 通过 Assistant MCP 使用 Paperclip | Paperclip 一侧在临时实例上实测完成（OAuth 设备码、建任务、权限拒绝、令牌刷新）；最新版 Hermes 客户端在临时 `HERMES_HOME` 里实测完成（设备码登录、`hermes mcp test` 连上 37 个工具）；待用户升级自己的 Hermes 并登录 | [#37](https://github.com/GGGxie/PAgentOS/issues/37) |
 | QA Reviewer 验收 | 代理与指令已配置；真实运行需要网关 key | [#33](https://github.com/GGGxie/PAgentOS/issues/33)、[#17](https://github.com/GGGxie/PAgentOS/issues/17) |
 | 备份、恢复与迁移演练 | 宿主机安装完成（临时实例上 backup → drill → restore → apply）；Docker 部署待做 | [#38](https://github.com/GGGxie/PAgentOS/issues/38)、[#42](https://github.com/GGGxie/PAgentOS/issues/42) |
-| 一键部署 `setup.sh` | Mac 上从新克隆的仓库和空数据目录实测完成（第二次运行跳过全部步骤）；开发机待用户运行 | [#39](https://github.com/GGGxie/PAgentOS/issues/39)、[#34](https://github.com/GGGxie/PAgentOS/issues/34) |
+| 一键部署 `setup.sh` | Mac 完成：从新克隆的仓库和空数据目录实测，再次运行时跳过已完成的步骤；开发机待用户运行 | [#39](https://github.com/GGGxie/PAgentOS/issues/39)、[#34](https://github.com/GGGxie/PAgentOS/issues/34) |
 | 真实端到端（Hermes → Paperclip → Codex → QA → 汇报） | 阻塞：需要网关 key 和 Hermes 升级 | [#17](https://github.com/GGGxie/PAgentOS/issues/17) |
 
 各阶段的任务以 [GitHub 里程碑](https://github.com/GGGxie/PAgentOS/milestones)为准，本文只描述方向与进入条件。

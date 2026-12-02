@@ -63,7 +63,7 @@ Phase 1.x、Phase 2 与已知限制见对应里程碑。
 ## Verification Checkpoints
 
 - Checkpoint A：`apply` 在临时实例上收敛且幂等，指令被改后能覆盖并报告。完成（[#36](https://github.com/GGGxie/PAgentOS/issues/36)）。
-- Checkpoint B：Assistant MCP 的 OAuth 设备码流程、建任务、权限拒绝和令牌刷新在临时实例上实测（[#37](https://github.com/GGGxie/PAgentOS/issues/37)）；backup → drill → restore → apply 实测（[#38](https://github.com/GGGxie/PAgentOS/issues/38)）；Mac 上从空数据目录运行 `setup.sh`（[#39](https://github.com/GGGxie/PAgentOS/issues/39)）。
+- Checkpoint B：Assistant MCP 的 OAuth 设备码流程、建任务、权限拒绝和令牌刷新在临时实例上实测（[#37](https://github.com/GGGxie/PAgentOS/issues/37)）；backup → drill → restore → apply 实测（[#38](https://github.com/GGGxie/PAgentOS/issues/38)）；Mac 上在新克隆的仓库里用空数据目录运行 `setup.sh`，包括最新版 Hermes 的 MCP 登录（[#39](https://github.com/GGGxie/PAgentOS/issues/39)）。完成。
 - Checkpoint C：真实 Hermes + Codex 端到端，成功与失败各一次（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）。
 
 ## 历史
