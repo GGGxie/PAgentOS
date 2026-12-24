@@ -187,7 +187,7 @@ bin/pagentos restore /Volumes/Backup/pagentos/pagentos-<时间> [--data-dir DIR]
 规则：
 
 - 备份目录放在本仓库和数据目录以外的私有位置，里面有能解密全部 secret 的主密钥。
-- 有代理运行在排队或进行时，拒绝备份；写备份期间数据量变化时，删除这份备份并报错。所以要在没有代理工作时备份。
+- 有代理运行在排队、进行或等待自动重试（`scheduled_retry`）时，拒绝备份；写备份期间数据量变化时，删除这份备份并报错。所以要在没有代理工作时备份。
 - 数据库备份调用 `runDatabaseBackup`，也就是 `paperclipai db:backup` 背后的代码，但不直接用 `db:backup` 命令。原因是 2026-12-01 实测：配置里的数据库端口被占用时，服务器会把数据库换到下一个空闲端口，而 `db:backup` 只读配置里的端口，会备份另一个实例的数据库。`scripts/paperclip-db.mjs` 从 `postmaster.pid` 读取实际端口，并确认它属于本实例。
 - drill 只读备份，不启动 Paperclip 服务器，也不碰运行中的实例：
   - 把数据库恢复到临时目录和临时端口的 PostgreSQL，比对公司、代理、项目、任务、评论、文档、secret、运行的数量。
@@ -251,7 +251,7 @@ PAGENTOS_IT=1 PAGENTOS_IT_URL=http://127.0.0.1:3197 uv run pytest -q -m integrat
 | `board-login` 报 `has no instance admin yet` | 实例还没有管理员 | 在浏览器里注册并认领实例 |
 | Hermes 调用 Paperclip 的工具失败，或 `hermes mcp test paperclip` 失败 | 没有登录；令牌被吊销（两台机器用了同一份令牌）；或 Paperclip 的端口变了 | `hermes mcp login paperclip --flow device`；端口变了时先运行 `bin/pagentos hermes-config` |
 | `hermes-config` 报 `does not offer the Assistant MCP connection` | 不是 authenticated 模式、没有 `PAPERCLIP_PUBLIC_URL`，或实验开关 `enablePublicMcp` 没开 | 用 `scripts/paperclip.sh` 启动，再运行 apply |
-| backup 报 `agent run(s) are queued or running` | 有代理在工作 | 等它们结束，或在 Paperclip 里暂停代理 |
+| backup 报 `agent run(s) are queued, running or waiting to retry` | 有代理在工作，或有运行在等自动重试 | 等它们结束，或在 Paperclip 里暂停代理 |
 | backup 报 `database is not running` | Paperclip 没有运行 | `scripts/paperclip.sh start` |
 | restore 报 `these exist` | 目标数据目录里已有实例或同名仓库 | 换一个数据目录（`--data-dir`），或者先把它们挪走 |
 | 代理运行失败：`Agent token did not verify` | Paperclip 进程环境里有指向别处的 `PAPERCLIP_API_URL` | 用 `scripts/paperclip.sh` 启动（会清除这个变量） |

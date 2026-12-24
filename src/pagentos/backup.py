@@ -17,8 +17,8 @@ both projects:
 
 The backup holds the secret master key, which decrypts every Paperclip secret: keep it private.
 
-Consistency: the backup is refused while agent runs are queued or running, and discarded when the record
-counts changed while it was written (an agent started meanwhile).
+Consistency: the backup is refused while agent runs are queued, running or waiting to retry, and discarded when
+the record counts changed while it was written (an agent started meanwhile).
 
 Host install only. The Docker deployment keeps Paperclip's instance in a Docker volume and runs Node only in
 the container: https://github.com/GGGxie/PAgentOS/issues/42
@@ -236,8 +236,8 @@ def backup(root: Path, data_dir: Path, to: Path, *, company_id: str | None = Non
     helper = helper or node_helper(root)
     before = helper(["stats", str(instance)])
     if before["activeRuns"]:
-        raise ConfigError(f"{before['activeRuns']} agent run(s) are queued or running: back up when they have finished "
-                          "(or pause the agents in Paperclip)")
+        raise ConfigError(f"{before['activeRuns']} agent run(s) are queued, running or waiting to retry: back up when they "
+                          "have finished (or pause the agents in Paperclip)")
     stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
     to.mkdir(parents=True, exist_ok=True)
     out = to / f"pagentos-{stamp}"

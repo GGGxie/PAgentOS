@@ -14,19 +14,25 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MODULES = path.join(ROOT, "deploy", "paperclip", "node_modules");
 const load = (rel) => import(pathToFileURL(path.join(MODULES, rel)).href);
+// embedded-postgres 和 postgres 按 @paperclipai/db 自己的位置解析，和 Node 在这个包里 require 它们时找到的是同一份：
+// 2026.1117.0 装在 node_modules 顶层；2026.12 起的版本把它们打包在 @paperclipai/db/node_modules 里（bundleDependencies）
+const fromDb = createRequire(path.join(MODULES, "@paperclipai", "db", "package.json"));
+const loadFromDb = (name) => import(pathToFileURL(fromDb.resolve(name)).href);
 const { runDatabaseBackup, runDatabaseRestore } = await load("@paperclipai/db/dist/index.js");
-const { default: EmbeddedPostgres } = await load("embedded-postgres/dist/index.js");
-const { default: postgres } = await load("postgres/src/index.js");
+const { default: EmbeddedPostgres } = await loadFromDb("embedded-postgres");
+const { default: postgres } = await loadFromDb("postgres");
 
 // 比对用的表。heartbeat_runs 也算在内：备份期间有代理运行时，仓库和数据库可能不一致
 const TABLES = ["companies", "agents", "projects", "issues", "issue_comments", "documents", "company_secrets", "heartbeat_runs"];
-const ACTIVE_RUN_STATUSES = ["queued", "running"];
+// Paperclip 自己判断"还有运行没结束"用的状态（scheduled_retry 是等着自动重试的运行，到时间就会开始）
+const ACTIVE_RUN_STATUSES = ["queued", "running", "scheduled_retry"];
 // 与 Paperclip 的内嵌 PostgreSQL 相同
 const PG_USER = "paperclip";
 const PG_PASSWORD = "paperclip";
