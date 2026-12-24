@@ -3,6 +3,9 @@
 mcp_servers:
   paperclip:
     url: "{{paperclip_mcp_url}}"
+    # 用 initialize 握手连接。Hermes v1.1.0 默认先试 MCP 2026-07-28 的无状态协议，Paperclip 的回复里没有这个版本
+    # 要求的 ttlMs、cacheScope，列工具就失败；更早的 Hermes 不认识这个键，会忽略它
+    protocol: legacy
     auth: oauth
     oauth:
       # 设备码登录：不需要本机回调端口，也不需要 Paperclip 去外网获取 Hermes 的客户端描述文件
