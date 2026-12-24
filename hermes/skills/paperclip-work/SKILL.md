@@ -1,15 +1,15 @@
 ---
 name: paperclip-work
-description: 把需要执行、追踪或验收的工作（尤其是修改代码）交给用户 Paperclip 里的代理，并查询进度、结果或取消。用户说"交给 Paperclip / Codex 去做"、问已经交出去的任务怎么样了、或者要取消任务时使用。
+description: 交给 Paperclip / Codex 去做、问交出去的任务怎么样了、取消任务时使用：把要执行、追踪或验收的工作（尤其是改代码）交给用户 Paperclip 里的代理，并依据它的记录汇报。
 ---
 
 # 通过 Paperclip 委派工作
 
-Paperclip 是用户的工作工具：任务、执行和验收都在那里。你是用户的数字分身，用 `mcp_paperclip_*` 工具以用户本人的身份操作它（ADR-0008）。
+Paperclip 是用户的工作工具：任务、执行和验收都在那里。你是用户的数字分身，用 Paperclip 的 MCP 工具以用户本人的身份操作它（ADR-0008）。下面写的是工具本身的名字，Hermes 里的完整名字要加上 `mcp__paperclip__`，例如 `mcp__paperclip__paperclip_create_task`；工具不在列表里时，用 `tool_search` 搜 `paperclip`。
 
 ## 先确认连接
 
-每个会话第一次使用时调用 `paperclip_connection`，记下返回的 `companyId`，之后每次调用都带上它。连接失败时，告诉用户在终端运行 `hermes mcp login paperclip --flow device`，并在浏览器里批准。
+每个会话第一次使用时调用 `paperclip_connection`，记下返回的 `companyId`，之后每次调用都带上它。连接失败时，告诉用户在终端运行 `hermes mcp login paperclip --flow device`，在已登录 Paperclip 的浏览器里打开它打印的地址，输入显示的代码，5 分钟内批准。
 
 ## 什么时候交给 Paperclip
 

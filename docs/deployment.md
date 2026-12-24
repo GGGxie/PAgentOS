@@ -36,7 +36,7 @@ scripts/setup.sh [--yes] [--skip-hermes] [--restore BACKUP] [--codex-api-key-fil
 6. 配置 Hermes（`--skip-hermes` 时跳过）。
    - Hermes 没有安装或版本太旧时，询问是否安装或执行 `hermes update`。
    - 询问后，把连接配置合并进 `~/.hermes/config.yaml`，原文件保留为 `config.yaml.bak-<时间>`。
-   - 执行 `hermes mcp login paperclip --flow device`，在浏览器里选公司并批准。
+   - 执行 `hermes mcp login paperclip --flow device`，在浏览器里打开它打印的地址，输入显示的代码，选公司并批准（Hermes 等 5 分钟）。
 7. 自检：`bin/pagentos info`、`hermes mcp test paperclip`。
 
 `--yes` 跳过询问，浏览器里的三次确认仍要人来做。端口不是 3100 时，宿主机安装在运行前设置 `PORT=<端口>`，Docker 部署设置 `PAGENTOS_PORT=<端口>`。

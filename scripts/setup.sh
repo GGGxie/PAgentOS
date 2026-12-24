@@ -207,7 +207,7 @@ else
     if [ -f "$HERMES_DIR/mcp-tokens/paperclip.json" ] && "$H" mcp test paperclip >/dev/null 2>&1; then
       note "Hermes is signed in to Paperclip"
     else
-      note "Sign Hermes in: open the address Hermes prints in a browser signed in to Paperclip, choose the company, approve"
+      note "Sign Hermes in: open the address Hermes prints in a browser signed in to Paperclip, enter the code it shows, choose the company and approve within 5 minutes"
       "$H" mcp login paperclip --flow device
     fi
     note "If the Hermes gateway (Feishu) is running, restart it to load the Paperclip tools: hermes gateway restart"

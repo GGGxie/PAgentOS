@@ -17,7 +17,7 @@
 2026-12-01 调研的事实（Paperclip v2026.1117.0，Hermes v0.23.5）：
 
 1. **Paperclip 内置 Assistant MCP。** 端点 `/mcp/paperclip`，直连时提供 37 个工具（建任务、读任务、评论、读文档等），用 OAuth 授权（动态注册、PKCE、设备码），以用户本人的身份操作。前提是 authenticated 模式、实验开关 `enablePublicMcp`（存在数据库里，可以用 `PATCH /api/instance/settings/experimental` 设置）和 `PAPERCLIP_PUBLIC_URL`（本机回环地址允许用 HTTP）。权限分 `paperclip:read`、`paperclip:write`、`paperclip:configure` 三档，加上 `offline_access` 才发刷新令牌；访问令牌 15 分钟有效，刷新令牌 30 天有效、每次使用后轮换，旧令牌被重放时整个授权被吊销（`doc/public-mcp.md`、`server/src/services/public-mcp/oauth.ts`）。这些工具都不能设置任务的评审策略。
-2. **Hermes v0.23.5 的 MCP 客户端支持 OAuth。** `mcp_servers.<名称>` 下可以写 `auth: oauth`、`oauth.flow: device`、`oauth.scope`；令牌保存在 profile 的 `mcp-tokens/` 里并自动刷新。工具注册为 `mcp_<服务器>_<工具>`，由模型在推理中自行选择。`skills.external_dirs` 可以原位加载仓库里的技能目录。
+2. **Hermes v0.23.5 的 MCP 客户端支持 OAuth。** `mcp_servers.<名称>` 下可以写 `auth: oauth`、`oauth.flow: device`、`oauth.scope`；令牌保存在 profile 的 `mcp-tokens/` 里并自动刷新。工具注册为 `mcp__<服务器>__<工具>`，由模型在推理中自行选择（v1.1.0 默认通过 `tool_search` / `tool_call` 使用）。`skills.external_dirs` 可以原位加载仓库里的技能目录。
 3. **评审阶段的参与者可以是任意代理。** Paperclip 运维 Skill 规定，跨代理评审写在被审任务的 `executionPolicy.stages[]` 上，由执行者写入后把任务转到 `in_review`（`server/skills/paperclip/references/api-reference.md` 的 "Cross-Agent Review Gates"）。Paperclip 没有项目级或公司级的默认评审策略。
 4. **公司导出/导入不适合维护配置**（`server/src/services/company-portability.ts`）：
    - 导出时删掉所有值为 false 的字段，其中包括 `dangerouslyBypassApprovalsAndSandbox: false`；这个字段缺省时 Codex 按 true 运行，也就是绕过沙箱。

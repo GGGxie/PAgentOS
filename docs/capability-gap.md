@@ -16,7 +16,7 @@
 
 参考项目（不进入运行时）：openai/symphony `v0.0.3`（Apache-2.0）、openclaw/acpx `0.23.0`（MIT，Paperclip 内嵌 0.22.0）、cc-switch `v4.0.43`（MIT）、Langfuse `v4.88.0`（MIT core + ee）、vercel-labs/skills `1.9.1`（MIT）、Agent-Skills-for-Context-Engineering `v2.3.0`（MIT）。
 
-证据引用格式：`paperclip:路径:行号` 指 `paperclipai/paperclip@v2026.1117.0`（本机只读副本 `../upstream/paperclip`）；`hermes17:` 指本机 Hermes v0.17.0；`hermes23:` 指 `v0.23.x`。
+证据引用格式：`paperclip:路径:行号` 指 `paperclipai/paperclip@v2026.1117.0`（本机只读副本 `../upstream/paperclip`）；`hermes17:` 指本机 Hermes v0.17.0；`hermes23:` 指 `v0.23.x`；`hermes110:` 指 `v1.1.0`。
 
 ## 2. 分类说明
 
@@ -60,7 +60,7 @@
 | C. Paperclip 官方 `paperclip-task-bridge` Skill（Node 脚本 + `task_bridge` key） | Native | 不选：`task_bridge` key 不能读运行记录，也看不到 Codex 的任务 | `paperclip:packages/adapters/hermes/skills/paperclip-task-bridge/SKILL.md`；`paperclip:server/src/services/authorization.ts:1504-1572` |
 | D. Hermes Skill + 自研 CLI（terminal 工具调用） | Integration | Phase 0 选用（ADR-0002），2026-12-01 被 ADR-0008 取代：多了一个要维护的系统 | ADR-0002 |
 
-Hermes 需要最新版：MCP 客户端的 OAuth 设备码登录（`hermes mcp login <名称> --flow device`）在 v0.23.5 上实测可用，本机 v0.17.0 没有。工具注册为 `mcp_<服务器>_<工具>`；`skills.external_dirs` 可以原位加载本仓库的技能目录（`hermes17:tools/skills_tool.py:28-42`）。
+Hermes 需要最新版：MCP 客户端的 OAuth 设备码登录（`hermes mcp login <名称> --flow device`）在 v0.23.5 上实测可用，本机 v0.17.0 没有。工具注册为 `mcp__<服务器>__<工具>`（v0.17.0 是 `mcp_<服务器>_<工具>`），v1.1.0 默认把 MCP 工具放在 `tool_search` / `tool_call` 后面（`hermes110:tools/mcp/schema.py:170-191`、`hermes110:hermes_cli/config_defaults.py:1931`）；`skills.external_dirs` 可以原位加载本仓库的技能目录（`hermes17:tools/skills_tool.py:28-42`）。
 
 ### 4.2 Paperclip 外部 Agent Adapters
 
