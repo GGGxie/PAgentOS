@@ -11,19 +11,23 @@
 
 ## 交付（按顺序做）
 
-1. 给本任务挂上 QA 评审阶段。任务已经有这个评审阶段时跳过：
+1. 给本任务挂上 QA 评审阶段。先 `GET /api/issues/$PAPERCLIP_TASK_ID`，`executionPolicy.stages` 里已经有这个评审阶段时跳过这一步；没有时：
 
    ```json
    PATCH /api/issues/$PAPERCLIP_TASK_ID
    {"executionPolicy": {"stages": [{"type": "review", "participants": [{"type": "agent", "agentId": "{{agent_id:qa-reviewer}}"}]}], "maxReviewRounds": 2}}
    ```
 
-2. 把任务转到 `in_review`，附上交付说明：
+   评审阶段挂上之后不要删除或替换它：以后发送 `executionPolicy` 时，stages 都要带着各自的 `id`。
+
+2. 把任务转到 `in_review`，附上交付说明，同时安排一次 10 分钟后的检查（monitor）。先再 `GET` 一次任务，把返回的 `executionPolicy` 原样拿来（stages 保留各自的 `id`），加上 `monitor`，和状态、交付说明放在同一个请求里：
 
    ```json
    PATCH /api/issues/$PAPERCLIP_TASK_ID
-   {"status": "in_review", "comment": "<交付说明>"}
+   {"status": "in_review", "comment": "<交付说明>", "executionPolicy": {<GET 返回的 executionPolicy 的全部字段>, "monitor": {"nextCheckAt": "<10 分钟后的时间>", "notes": "检查 QA Reviewer 是否开始验收"}}}
    ```
+
+   时间用 `node -e 'console.log(new Date(Date.now() + 10 * 60 * 1000).toISOString())'` 生成。这次检查是兜底：Paperclip 在交接时常常不唤醒 QA Reviewer，到时间任务还没有结束，它会唤醒任务当前的负责人；任务 `done` 后检查自动取消。
 
    交付说明写清：worktree 的路径（`pwd`）和分支、改了哪些文件（`git status --porcelain --untracked-files=all` 的输出）、每条验收命令和它的退出码。
 
@@ -31,7 +35,7 @@
 
 ## 被退回时
 
-QA Reviewer 退回时，任务会回到 `in_progress`，评论里写着原因。按原因修改，重新运行验收命令，再执行"交付"的第 2 步。评审阶段已经存在，不用再写。
+QA Reviewer 退回时，任务会回到 `in_progress`，评论里写着原因。按原因修改，重新运行验收命令，再执行"交付"的第 2 步（同样带上 monitor）。评审阶段已经存在，不用再挂。
 
 ## 规则
 

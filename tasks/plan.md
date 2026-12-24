@@ -45,6 +45,7 @@ Hermes 是用户的数字分身，Paperclip 是用户的工作工具，两者通
 | [#33](https://github.com/GGGxie/PAgentOS/issues/33) | Codex 使用公司 LLM 网关（需要用户提供 key 文件） |
 | [#34](https://github.com/GGGxie/PAgentOS/issues/34) | 在开发机上部署（需要 sudo，由用户执行） |
 | [#17](https://github.com/GGGxie/PAgentOS/issues/17) | 真实端到端验证：Hermes → Paperclip → Codex → QA → 汇报 |
+| [#43](https://github.com/GGGxie/PAgentOS/issues/43) | 交给 QA 时 Paperclip 常常不唤醒 QA Reviewer（Codex 安排 monitor 兜底；上游问题待报告） |
 
 Phase 1.x、Phase 2 与已知限制见对应里程碑。
 
@@ -53,6 +54,7 @@ Phase 1.x、Phase 2 与已知限制见对应里程碑。
 | 风险 | 影响 | 缓解 |
 |---|---|---|
 | QA Reviewer 判断错误（LLM 验收） | 高 | 通过评论必须写出命令、退出码和输出摘要；用户审阅后再合并；误判不可接受时恢复确定性检查（ADR-0008） |
+| 交给 QA 时 Paperclip 不唤醒 QA Reviewer（34 次交接中 33 次） | 高 | Codex Engineer 转到 `in_review` 时安排 10 分钟后的 monitor；集成测试用替身覆盖这条路径（[#43](https://github.com/GGGxie/PAgentOS/issues/43)） |
 | Codex 漏挂评审阶段 | 中 | Hermes 把没有 QA 通过记录的 `done` 报告为"没有经过 QA" |
 | Codex 在沙箱里不能提交（`.git` 只读） | 中 | 指令要求改动留在 worktree、由用户提交；QA 检查工作区的改动；backup 列出还有改动的 worktree |
 | Assistant MCP 是实验功能，接口可能变化 | 中 | 固定 Paperclip 版本；升级前在临时实例上验证 |

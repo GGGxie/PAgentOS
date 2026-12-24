@@ -222,7 +222,7 @@ env PAPERCLIP_HOME="$T" PAPERCLIP_INSTANCE_ID=it PORT=3197 PAPERCLIP_TELEMETRY_D
 PAGENTOS_IT=1 PAGENTOS_IT_URL=http://127.0.0.1:3197 uv run pytest -q -m integration
 ```
 
-每次运行会新建一个名为 `pagentos-it-<时间>` 的公司。用完停止进程，删除临时目录。
+每次运行会新建名为 `pagentos-it-<时间>` 和 `pagentos-it-flow-<时间>` 的公司。后者的代理用脚本化的 codex 替身（`tests/fake_codex.py`，不调用模型）按代理指令走两轮评审，大约一分钟；只靠 monitor 才开始的评审会显示为警告（[#43](https://github.com/GGGxie/PAgentOS/issues/43)）。用完停止进程，删除临时目录。
 
 也可以用 authenticated 的临时实例：在临时目录里新克隆本仓库，在克隆里运行 `PAGENTOS_DATA_DIR=<临时目录>/data PORT=3211 scripts/setup.sh --skip-hermes`（不碰 `~/pagentos-data` 和 `~/.hermes`）。运行集成测试时设置 `PAGENTOS_IT_URL=http://127.0.0.1:3211`，并把 `PAGENTOS_IT_BOARD_KEY` 设为那个克隆的 `.runtime/pagentos.env` 里的 `PAGENTOS_BOARD_API_KEY`。
 
@@ -254,6 +254,7 @@ PAGENTOS_IT=1 PAGENTOS_IT_URL=http://127.0.0.1:3197 uv run pytest -q -m integrat
 | backup 报 `agent run(s) are queued, running or waiting to retry` | 有代理在工作，或有运行在等自动重试 | 等它们结束，或在 Paperclip 里暂停代理 |
 | backup 报 `database is not running` | Paperclip 没有运行 | `scripts/paperclip.sh start` |
 | restore 报 `these exist` | 目标数据目录里已有实例或同名仓库 | 换一个数据目录（`--data-dir`），或者先把它们挪走 |
+| 任务停在 `in_review`，QA Reviewer 一直没有运行 | Paperclip 在交接时没有唤醒 QA（[#43](https://github.com/GGGxie/PAgentOS/issues/43)） | 等 Codex Engineer 安排的 monitor（转到 `in_review` 后 10 分钟）；等不及时在任务上写一条评论，评论会唤醒 QA。界面上的 Retry 在这种情况下不起作用 |
 | 代理运行失败：`Agent token did not verify` | Paperclip 进程环境里有指向别处的 `PAPERCLIP_API_URL` | 用 `scripts/paperclip.sh` 启动（会清除这个变量） |
 | `docker-compose up` 报 `port is already allocated` | 开发机上这个端口已被占用（例如另一个 Paperclip 容器） | 停掉占用者，或换端口 |
 | 注册或登录报 `Invalid origin` | 浏览器经端口转发用了其他本地端口 | `PAGENTOS_TRUSTED_ORIGINS=http://localhost:<本地端口> scripts/docker-setup.sh`，再 `sudo docker-compose up -d` |

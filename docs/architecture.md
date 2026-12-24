@@ -18,7 +18,8 @@ Paperclip（用户的工作工具，任务的唯一事实源）
   · 公司、项目、任务、评论、文档、运行记录
   · 分配即唤醒、执行锁、重试、重启恢复、评审阶段（executionPolicy）
   ├── Codex Engineer  codex_local（legacy runner，CLI 引擎，workspace-write 沙箱）
-  │     在任务的 git worktree 里改代码（不提交：沙箱不允许写 .git）；做完后给任务挂上 QA 评审阶段，转到 in_review
+  │     在任务的 git worktree 里改代码（不提交：沙箱不允许写 .git）；做完后给任务挂上 QA 评审阶段，转到 in_review，
+  │     同时安排 10 分钟后的检查（monitor）
   └── QA Reviewer     codex_local（同样的沙箱）
         评审阶段的参与者：在同一个 worktree 里运行验收命令、检查受保护路径，通过或退回
 
@@ -48,8 +49,9 @@ sequenceDiagram
     PC->>C: 唤醒（issue_assigned），创建 git worktree
     C->>C: 修改代码、运行验收命令（改动留在 worktree，不提交）
     C->>PC: PATCH executionPolicy：review 阶段，参与者 Q，maxReviewRounds 2
-    C->>PC: PATCH status=in_review + 交付说明
+    C->>PC: PATCH status=in_review + 交付说明 + 10 分钟后的 monitor
     PC->>Q: 唤醒（execution_review_requested）
+    Note over PC,Q: 这次唤醒常常被跳过（#43），monitor 到时间再唤醒 QA（issue_monitor_due）
     Q->>Q: 检查改动与受保护路径，运行验收命令
     alt 全部满足
         Q->>PC: PATCH status=done + "Approved: 命令、退出码、输出摘要"
@@ -85,7 +87,7 @@ sequenceDiagram
 
 **Hermes 以用户本人的身份操作。** Assistant MCP 的令牌属于用户，Paperclip 记录的操作者是用户。连接只申请读写权限，需要 `paperclip:configure` 的工具也不注册给模型，所以 Hermes 不能修改代理、指令、项目和技能。建任务时带 `requestId`，超时重试不会重复建任务。
 
-**验收由 QA Reviewer 完成。** Paperclip 没有项目级的默认评审策略，评审阶段写在被审任务的 `executionPolicy` 上。Codex Engineer 的指令要求它在交付时自己挂上评审阶段（参与者 QA Reviewer，`maxReviewRounds` 为 2），再转到 `in_review`；之后只有当前评审者能推进任务。QA Reviewer 在同一个 worktree 里运行验收命令，通过评论必须写出每条命令、退出码和输出摘要。这是 LLM 判断，不是机制保证，见 [security.md](security.md)"已知缺口"。
+**验收由 QA Reviewer 完成。** Paperclip 没有项目级的默认评审策略，评审阶段写在被审任务的 `executionPolicy` 上。Codex Engineer 的指令要求它在交付时自己挂上评审阶段（参与者 QA Reviewer，`maxReviewRounds` 为 2），再转到 `in_review`；之后只有当前评审者能推进任务。转到 `in_review` 的同一个请求里还要安排一次 10 分钟后的检查（`executionPolicy.monitor`）：Paperclip 在交接时常常不唤醒 QA Reviewer，到时间任务还没结束，monitor 会唤醒当前负责人（[#43](https://github.com/GGGxie/PAgentOS/issues/43)）。QA Reviewer 在同一个 worktree 里运行验收命令，通过评论必须写出每条命令、退出码和输出摘要。这是 LLM 判断，不是机制保证，见 [security.md](security.md)"已知缺口"。
 
 **汇报只依据记录。** `paperclip-work` 技能规定：只有 `done` 且有 QA Reviewer 的通过记录（评审决定为 approved 或 "Approved:" 评论）才能说"验收通过"；`done` 但没有通过记录时，明确告诉用户这个任务没有经过 QA。
 
@@ -99,6 +101,7 @@ sequenceDiagram
 |---|---|---|
 | Codex 运行失败、超时 | Paperclip | 运行标记 `failed` / `timed_out`，瞬时错误自动重试；Hermes 从任务和运行记录里转述错误 |
 | 验收不通过 | QA Reviewer → Paperclip | 退回 Codex；用完 `maxReviewRounds` 后交给用户 |
+| 交接时 Paperclip 没有唤醒 QA Reviewer | Codex Engineer 的指令 → Paperclip | Codex 转到 `in_review` 时安排的 monitor 在 10 分钟后唤醒 QA；任务 `done` 后 monitor 自动清除（[#43](https://github.com/GGGxie/PAgentOS/issues/43)） |
 | Codex 没有挂评审阶段就把任务设为 `done` | Hermes 的技能 | 汇报为"没有经过 QA"，不说验收通过 |
 | 用户取消 | Hermes → Paperclip | 用户明确要求时 `paperclip_update_task` 改为 `cancelled`，Paperclip 取消活动运行 |
 | Paperclip 重启 | Paperclip | 没有进程的运行标记 `process_lost` 并最多重试一次；终态任务不会再执行 |

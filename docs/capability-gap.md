@@ -157,6 +157,7 @@ Paperclip 的 Codex 适配器把 `auth.json` 以**符号链接**方式放入受�
 | 限制 | 影响 | 处理 |
 |---|---|---|
 | 验收是 LLM 判断 | QA Reviewer 可能判断错 | 通过评论必须写出命令、退出码和输出摘要；用户审阅后再合并；误判不可接受时恢复确定性检查（ADR-0008） |
+| 交给 QA 时 Paperclip 常常不唤醒 QA Reviewer | 任务停在 `in_review`，没有人在运行 | Codex Engineer 转到 `in_review` 时安排 10 分钟后的 monitor，到时间唤醒当前负责人；上游问题见 [#43](https://github.com/GGGxie/PAgentOS/issues/43) |
 | 执行者能修改自己任务的执行策略 | Codex 可以不挂、删掉评审阶段，或直接设为 `done` | Hermes 把没有 QA 通过记录的 `done` 报告为"没有经过 QA"；硬隔离放到 Phase 2（[#27](https://github.com/GGGxie/PAgentOS/issues/27)） |
 | Codex 在沙箱里不能提交 | 改动在用户提交之前只存在 worktree 里，worktree 不在备份里 | 用户审阅后自己提交；backup 列出还有改动的 worktree |
 | 推送通知 | Hermes 不能被动收到完成事件 | Phase 1 拉取；Phase 2 评估插件或 WebSocket 转发（[#29](https://github.com/GGGxie/PAgentOS/issues/29)） |
@@ -179,3 +180,5 @@ Paperclip 的 Codex 适配器把 `auth.json` 以**符号链接**方式放入受�
 | 2026-12-01 | `paperclipai db:backup` 只读配置里的数据库端口，端口偏移时备份另一个实例的数据库 | `backup` 调用 `runDatabaseBackup`，端口从 `postmaster.pid` 读取 |
 | 2026-12-01 | Codex workspace-write 沙箱里，linked worktree 的 `.git` 不可写，`git add` 和 `git commit` 报 `index.lock: Operation not permitted`（macOS 上的 `codex sandbox`；Codex 0.162.0-alpha，2026-12-02 在固定的 0.160.0 上结果相同） | 代理不提交，改动留在 worktree 里 |
 | 2026-12-02 | 首次 `onboard --yes` 按 quickstart 配置（local_trusted）启动，不生成 bootstrap CEO 邀请，日志里没有邀请地址；authenticated + private 下，浏览器注册后可以直接认领管理员（`POST /api/bootstrap/claim`） | `setup.sh` 只提示在浏览器里注册并认领 |
+| 2026-12-24 | 用脚本化的 codex 替身（`tests/fake_codex.py`，不调用模型）按代理指令走评审流程：任务在项目仓库的 worktree 里执行（分支 `agent/<编号>-<slug>`，目录在 `worktreeParentDir` 下）；Codex Engineer 的运行令牌能给自己的任务挂上评审阶段；转到 `in_review` 后任务改派给 QA，QA 在同一个 worktree 里看到未提交的改动；QA 退回后 Codex Engineer 再次被唤醒；QA 的 `done` 让阶段通过（`executionState.lastDecisionOutcome` 为 `approved`），主分支不变。转到 `in_review` 和退回都会取消发出请求的那次运行（`issue_reassigned`）。2026.1117.0 与 2026.1221.0 结果相同 | 集成测试 `tests/test_live_flow.py` |
+| 2026-12-24 | 交给 QA 时 Paperclip 几乎每次都不唤醒 QA Reviewer：QA 的唤醒在 Codex Engineer 那次被取消的运行释放环境租约之前被评估，记为 `skipped`（"The previous execution has not released its environment lease"），租约几毫秒后释放，之后没有任何机制再唤醒 QA。34 次交接中只有 1 次正常唤醒（2026.1117.0、2026.1214.0、2026.1221.0 都一样）。界面上的 Retry 返回 `stale`；人的评论能唤醒 QA；`executionPolicy.monitor` 到时间会唤醒当前负责人（`issue_monitor_due`） | Codex Engineer 转到 `in_review` 时安排 10 分钟后的 monitor（[#43](https://github.com/GGGxie/PAgentOS/issues/43)） |

@@ -59,6 +59,7 @@
 - Codex 的 workspace-write 沙箱不允许写 `.git`：在 linked worktree 里改文件可以，`git add` 和 `git commit` 报 `index.lock: Operation not permitted`（macOS 上的 `codex sandbox`，Codex 0.162.0-alpha 和固定的 0.160.0 结果相同）。Codex Engineer 和 QA Reviewer 的指令改为不提交，QA 检查工作区里的改动。
 - Docker 部署的实例在数据卷里，Node 只在容器里，`backup` / `restore` 暂不支持，移到 [#42](https://github.com/GGGxie/PAgentOS/issues/42)。
 - drill 不启动 Paperclip 服务器：恢复出来的代理配置指向真实的仓库路径，启动后可能在这些路径上执行任务。
+- 2026-12-24 用脚本化的 codex 替身实测评审流程：Codex Engineer 转到 `in_review` 后，Paperclip 几乎每次都不唤醒 QA Reviewer（QA 的唤醒在 Codex 那次被取消的运行释放环境租约之前被评估，被跳过，之后没有重试）。Codex Engineer 的指令改为在同一个请求里安排 10 分钟后的 `executionPolicy.monitor`，到时间 Paperclip 唤醒当前负责人（[#43](https://github.com/GGGxie/PAgentOS/issues/43)）。
 
 ## 重新评估的条件
 
