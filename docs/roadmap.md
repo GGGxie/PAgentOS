@@ -25,6 +25,7 @@
 
 - Hermes 定时汇报已委派的任务（Hermes cron 调用 MCP 的读取工具，改动 default profile，需确认）：[#23](https://github.com/GGGxie/PAgentOS/issues/23)。
 - 在 default profile 关闭 Kanban dispatcher：[#24](https://github.com/GGGxie/PAgentOS/issues/24)。
+- Paperclip 升级到 2026.12 的版本：评估记录与剩下的工作见 [#44](https://github.com/GGGxie/PAgentOS/issues/44)。
 - 等待用户决定：开机自启 [#21](https://github.com/GGGxie/PAgentOS/issues/21)、备份放在哪里和多久备份一次 [#22](https://github.com/GGGxie/PAgentOS/issues/22)。
 - Docker 部署的备份与恢复：[#42](https://github.com/GGGxie/PAgentOS/issues/42)。
 - 已完成：上游源码只读副本与多根工作区 [#35](https://github.com/GGGxie/PAgentOS/issues/35)；多项目接入（现在写在 `pagentos.yaml`）、固定版本 Codex [#26](https://github.com/GGGxie/PAgentOS/issues/26)。

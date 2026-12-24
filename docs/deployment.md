@@ -229,7 +229,7 @@ PAGENTOS_IT=1 PAGENTOS_IT_URL=http://127.0.0.1:3197 uv run pytest -q -m integrat
 ## 停止、升级、回滚
 
 - 停止：`scripts/paperclip.sh stop`。重启后 Paperclip 自动恢复运行状态，已完成的任务不会重跑。
-- 升级 Paperclip：修改 `deploy/paperclip/package.json` 的版本（Docker 部署同时改镜像版本）。在 `deploy/paperclip` 里用项目的 Node（`PATH="$PWD/../../.runtime/toolchain/node/bin:$PATH"`）运行 `npm install` 生成新的 lockfile，再运行 `npm ci --dry-run` 确认 lockfile 与 package.json 一致：新机器上的 `scripts/paperclip.sh install` 用 `npm ci`，不一致时安装失败；`--dry-run` 不删除已有的 `node_modules`。然后在临时实例上跑集成测试，再提交。升级前先 `bin/pagentos backup`。
+- 升级 Paperclip：修改 `deploy/paperclip/package.json` 的版本（Docker 部署同时改镜像版本）。在 `deploy/paperclip` 里用项目的 Node（`PATH="$PWD/../../.runtime/toolchain/node/bin:$PATH"`）运行 `npm install` 生成新的 lockfile，再运行 `npm ci --dry-run` 确认 lockfile 与 package.json 一致：新机器上的 `scripts/paperclip.sh install` 用 `npm ci`，不一致时安装失败；`--dry-run` 不删除已有的 `node_modules`。然后在临时实例上跑集成测试，再提交。升级前先 `bin/pagentos backup`。2026.12 起的版本还不能这样升级：`npm ci` 在 macOS 上校验这些版本的 lockfile 时报 `Missing` / `Invalid`（2026.1214.0、2026.1221.0 实测），评估记录见 [#44](https://github.com/GGGxie/PAgentOS/issues/44)。
 - 升级 Hermes：`hermes update`，之后运行 `hermes mcp test paperclip`。
 - 回滚本仓库的配置：`git checkout <旧版本>` 后运行 `bin/pagentos apply`。
 - 完全移除（宿主机安装）：

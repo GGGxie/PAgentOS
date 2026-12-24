@@ -46,6 +46,7 @@ Hermes 是用户的数字分身，Paperclip 是用户的工作工具，两者通
 | [#34](https://github.com/GGGxie/PAgentOS/issues/34) | 在开发机上部署（需要 sudo，由用户执行） |
 | [#17](https://github.com/GGGxie/PAgentOS/issues/17) | 真实端到端验证：Hermes → Paperclip → Codex → QA → 汇报 |
 | [#43](https://github.com/GGGxie/PAgentOS/issues/43) | 交给 QA 时 Paperclip 常常不唤醒 QA Reviewer（Codex 安排 monitor 兜底；上游问题待报告） |
+| [#44](https://github.com/GGGxie/PAgentOS/issues/44) | 评估升级 Paperclip 到 2026.1221.0 |
 
 Phase 1.x、Phase 2 与已知限制见对应里程碑。
 
