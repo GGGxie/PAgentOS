@@ -30,7 +30,7 @@ scripts/setup.sh [--yes] [--skip-hermes] [--restore BACKUP] [--codex-api-key-fil
 2. 部署 Paperclip。
    - Mac：`scripts/paperclip.sh check-install` 检查安装是否完整，不完整时安装固定版本；`--restore` 时先恢复备份；创建测试仓库 `repos/sample-app`；启动。
    - Linux：`scripts/docker-setup.sh`；询问后执行 `docker-compose up -d`（用户不在 docker 组里时用 sudo）；服务器回答后检查容器里的 Codex 沙箱。
-3. 第一次部署时，等你在浏览器里打开 `http://localhost:<端口>`，注册并认领实例，成为第一个管理员。认领后 Paperclip 会显示新公司的引导页（"Connect a model"）：跳过它，不要连接模型。公司和两个代理由第 5 步的 apply 创建，用 `pagentos.yaml` 里的网关；有了公司之后引导页不再出现。
+3. 第一次部署时，等你在浏览器里打开 `http://localhost:<端口>`，注册并认领实例，成为第一个管理员。认领后 Paperclip 会打开新公司的引导向导：不要走它。向导的第一步（给公司起名）就会建一个公司和一个没配置完的代理，第二步是 "Connect a model"。PAgentOS 的公司（Personal Agent OS）和两个代理由第 5 步的 apply 创建，用 `pagentos.yaml` 里的网关。向导已经建了公司时，把那个公司归档（`PATCH /api/companies/<id>`，`{"status": "archived"}`），否则浏览器每次打开都会回到向导（2026-12-29 实测）。
 4. `bin/pagentos board-login`：打印一个链接，在已登录的浏览器里批准。保存的 key 还有效时跳过。
 5. `bin/pagentos apply`。
 6. 配置 Hermes（`--skip-hermes` 时跳过）。
