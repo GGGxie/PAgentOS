@@ -1,6 +1,6 @@
 # ADR-0007：开发机上的 Docker Compose 部署
 
-- 状态：Accepted（容器启动和容器内的 Codex 沙箱已在开发机的临时部署上实测，见文末"更新（2026-12-29）"；端到端任务待实测，[#34](https://github.com/GGGxie/PAgentOS/issues/34)）
+- 状态：Accepted。容器里的 Codex 沙箱用方案 A（2026-12-29 用户选定）；容器启动和沙箱已在开发机的临时部署上实测，见文末"更新（2026-12-29）"；端到端任务待实测（[#34](https://github.com/GGGxie/PAgentOS/issues/34)）
 - 日期：2026-11-30
 
 ## 决策背景
@@ -81,7 +81,7 @@ bubblewrap 要创建 user namespace。Docker 默认的 seccomp 配置会拒绝�
 在开发机上用临时克隆、临时数据目录和另一个容器名（`PAGENTOS_DOCKER_NAME`）走了一遍 `scripts/setup.sh --skip-hermes`（[#34](https://github.com/GGGxie/PAgentOS/issues/34)）：
 
 - 官方镜像在 `USER_UID` 为宿主机用户时启动不了：镜像的 `/app/node_modules` 属于 uid 1000，服务器创建内嵌 PostgreSQL 的库链接时报 `EACCES`。compose 改为先运行 `deploy/docker/pagentos-entrypoint.sh`（以 root 建好链接，只读挂载进容器），再运行镜像自己的入口和命令。容器因此能看到本仓库的这一个文件，其余不变。
-- 容器里的 Codex 沙箱：Docker 默认 seccomp 下 bubblewrap 报 `No permissions to create a new namespace`；启用方案 A 后，`setup.sh` 的检查通过（工作区可写，`/paperclip` 只读，网络不通，退出码 3 原样返回）。方案 A、B 仍由用户在正式部署前选择。
+- 容器里的 Codex 沙箱：Docker 默认 seccomp 下 bubblewrap 报 `No permissions to create a new namespace`；启用方案 A 后，`setup.sh` 的检查通过（工作区可写，`/paperclip` 只读，网络不通，退出码 3 原样返回）。用户选定方案 A，compose 默认设置 `security_opt: seccomp=unconfined`；方案 B 留作内核不允许非特权 user namespace 时的退路。
 - 认领管理员、board-login、apply 都完成；再次运行时各步跳过，apply 只重试 harness 检查（没有模型访问）。对这个部署运行集成测试，3 个通过。
 - 用户已在 docker 组里，docker 命令不再需要 sudo。`setup.sh` 和 `docker-setup.sh` 改为只在当前用户用不了 docker 时才用 sudo；上面"已知限制"里"docker 需要 sudo"的一条在这台机器上不再成立。
 - 最新版 Hermes（v1.1.2）装不进开发机：Pillow 13 和 pillow-heif 1.9 的 Linux 预编译包要求 glibc 2.28（[#37](https://github.com/GGGxie/PAgentOS/issues/37)）。

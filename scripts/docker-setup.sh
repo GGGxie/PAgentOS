@@ -127,8 +127,9 @@ Ready. Next steps:
        ${SUDO}docker exec -u node -w /tmp pagentos-paperclip-$NAME $DATA/bin/codex sandbox \\
          -c 'sandbox_mode="workspace-write"' -c sandbox_workspace_write.network_access=false -- \\
          /bin/sh -c 'touch ok && echo workspace-ok; touch /paperclip/probe; curl -s -m 5 https://github.com >/dev/null || echo net-blocked; exit 3'; echo rc=\$?
-     If it fails (bubblewrap cannot create a namespace), choose A or B in the security_opt comment of
-     $DOCKER_DIR/docker-compose.yml (docs/adr/0007-container-deployment.md).
+     The compose file turns off the container's seccomp filter so that bubblewrap can create its namespaces
+     (choice A of docs/adr/0007-container-deployment.md). If the check still fails, see choice B in the
+     security_opt comment of $DOCKER_DIR/docker-compose.yml.
   3. Forward port $PORT of this machine and open http://localhost:$PORT in a browser:
      sign up, then claim the instance as its first admin.
   4. bin/pagentos board-login$URL_FLAG

@@ -33,12 +33,12 @@ services:
     pids_limit: 2048
     stop_grace_period: 90s
     # Codex 的沙箱（bubblewrap）要在容器里创建 user namespace，Docker 默认的 seccomp 配置禁止这一点。
-    # scripts/docker-setup.sh 最后打印的沙箱检查失败时，二选一（取舍见 ADR-0007）：
-    #   A. 取消下面两行的注释，再 docker-compose up -d 重建容器并重新检查。容器里的进程不再受 seccomp
-    #      过滤，系统调用范围与这台机器上普通用户的进程相同；Codex 保留自己的沙箱
-    #   B. 不改这里，bin/pagentos apply 时加 --isolation container：Codex 在容器里不使用沙箱，容器是唯一的边界
-    # security_opt:
-    #   - seccomp=unconfined
+    # 这里用 ADR-0007 的方案 A（2026-12-29 用户选定）：关闭容器的 seccomp 过滤，容器里的进程系统调用范围与
+    # 这台机器上普通用户的进程相同，Codex 保留自己的沙箱（只写工作区，命令禁网）。
+    # 内核不允许非特权 user namespace、沙箱检查仍然失败时，改用方案 B：删掉下面两行，再 docker-compose up -d
+    # 重建容器，bin/pagentos apply 时加 --isolation container（Codex 在容器里不使用沙箱，容器是唯一的边界）
+    security_opt:
+      - seccomp=unconfined
     # 只监听宿主机回环地址；容器内外端口相同，Paperclip 发给代理的 API 地址在容器里可用
     ports:
       - "127.0.0.1:${PAGENTOS_PORT}:${PAGENTOS_PORT}"

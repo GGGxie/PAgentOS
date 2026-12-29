@@ -146,10 +146,11 @@ case "$(uname -s)" in
         note "sandbox works"
       else
         echo "$out" >&2
-        die "the Codex sandbox does not work in the container (rc=$rc). Choose A or B in the security_opt comment of
-deploy/docker/docker-compose.yml (docs/adr/0007-container-deployment.md). For A, recreate the container
-(cd deploy/docker && ${SUDO:+sudo }docker-compose up -d), then run scripts/setup.sh again; for B, run it again with
---isolation container"
+        die "the Codex sandbox does not work in the container (rc=$rc). deploy/docker/docker-compose.yml turns off the
+container's seccomp filter for it (choice A of docs/adr/0007-container-deployment.md): if the container was created
+from an older compose file, recreate it (cd deploy/docker && ${SUDO:+sudo }docker-compose up -d) and run
+scripts/setup.sh again. If the kernel does not allow unprivileged user namespaces, use choice B, described in the
+security_opt comment of docker-compose.yml, and run scripts/setup.sh again with --isolation container"
       fi
     fi
     ;;

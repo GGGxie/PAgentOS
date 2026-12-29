@@ -138,7 +138,7 @@ scripts/setup.sh
 scripts/docker-setup.sh                         # 不需要 sudo：.venv、数据目录（codex、测试仓库、worktree）、.env、paperclip.env
 (cd deploy/docker && docker-compose up -d)
 # 运行 docker-setup.sh 最后打印的 docker exec 命令，检查容器里的 Codex 沙箱。
-# 不可用时按 docker-compose.yml 里 security_opt 注释的方案 A 或 B 处理（取舍见 ADR-0007）
+# compose 已经按方案 A 关闭了容器的 seccomp 过滤；仍然不可用时按 security_opt 注释里的方案 B 处理（取舍见 ADR-0007）
 # 浏览器：把开发机的 3100 端口转发到本地，打开 http://localhost:3100，注册并认领实例
 bin/pagentos board-login
 bin/pagentos apply --codex-api-key-file <key 文件>   # 先写好 ~/pagentos-data/pagentos.yaml；选了方案 B 时加 --isolation container
@@ -154,7 +154,7 @@ bin/pagentos apply --codex-api-key-file <key 文件>   # 先写好 ~/pagentos-da
 
 - 端口与浏览器地址：作为 `docker-setup.sh` 的环境变量传入 `PAGENTOS_PORT=<端口>`。浏览器经端口转发用其他本地端口访问时，再传入 `PAGENTOS_TRUSTED_ORIGINS=http://localhost:<本地端口>`。然后执行 `docker-compose up -d` 重建容器。端口不是 3100 时，`board-login` 加 `--url http://127.0.0.1:<端口>`。
 - 入口脚本：compose 让容器先运行 `pagentos-entrypoint.sh`，再运行镜像自己的入口和命令。镜像的 `/app/node_modules` 属于 uid 1000，`USER_UID` 设为宿主机用户时，服务器创建内嵌 PostgreSQL 的库链接失败（`EACCES`），启动不了；这个脚本以 root 先建好链接。升级镜像时核对 compose 里的 `command` 与新镜像的 `ENTRYPOINT` + `CMD` 相同（[#34](https://github.com/GGGxie/PAgentOS/issues/34)）。
-- Codex 沙箱：开发机（CentOS 7，Docker 20.10）上 Docker 默认的 seccomp 配置不允许 bubblewrap 创建 namespace，`setup.sh` 的检查会失败并提示选方案 A 或 B；启用方案 A 后检查通过（2026-12-29 实测）。
+- Codex 沙箱：Docker 默认的 seccomp 配置不允许 bubblewrap 创建 namespace（开发机上实测）。compose 按 ADR-0007 的方案 A（2026-12-29 用户选定）设置 `security_opt: seccomp=unconfined`，开发机上 `setup.sh` 的检查通过。代价是容器里的进程不再受 seccomp 过滤，见 [security.md](security.md) 已知缺口 7。
 - 在同一台机器上再起一套（例如在临时克隆里验证部署）：运行 `docker-setup.sh` 或 `setup.sh` 时设置 `PAGENTOS_DOCKER_NAME=<另一个名字>`，同时换 `PAGENTOS_DATA_DIR` 和 `PAGENTOS_PORT`。容器、数据卷和 Compose 项目名默认都带用户名，不换名字会用上正式部署的容器和数据卷。
 - Hermes 要和 Paperclip 在同一台机器上，或者把端口按相同的端口号转发到 Hermes 所在的机器：MCP 的地址绑定在 `http://localhost:<端口>` 上（这种转发没有实测）。开发机上装不了最新版 Hermes（2026-12-29，v1.1.2）：它的 lockfile 只支持 Python 3.14，Pillow 13 和 pillow-heif 1.9 的 Linux 预编译包要求 glibc 2.28，CentOS 7 是 2.17，`uv sync` 只能从源码编译，缺少头文件而失败（[#37](https://github.com/GGGxie/PAgentOS/issues/37)）。
 - 仓库放在数据目录下：`git clone <地址> ~/pagentos-data/repos/<名称>`，再写进 `pagentos.yaml`。
@@ -280,4 +280,4 @@ uv run python scripts/it-instance.py stop DIR   # 删除容器和 DIR
 | 注册或登录报 `Invalid origin` | 浏览器经端口转发用了其他本地端口 | `PAGENTOS_TRUSTED_ORIGINS=http://localhost:<本地端口> scripts/docker-setup.sh`，再 `docker-compose up -d` |
 | 容器反复重启，日志里有 `EACCES: permission denied, symlink 'libcrypto.so.1.1'` | 容器没有经过 `pagentos-entrypoint.sh`（compose 文件被改过，或者自己用 `docker run` 启动） | 用仓库里的 `deploy/docker/docker-compose.yml` 重建容器 |
 | apply 报 `not under <数据目录>`（Docker 部署） | 仓库路径不在数据目录中 | 把仓库 clone 到数据目录 |
-| Codex 运行退出码 101，输出里有 bubblewrap 的错误 | 容器里不能创建 user namespace，Codex 的沙箱启动不了 | 见 ADR-0007 的方案 A、B |
+| Codex 运行退出码 101，输出里有 bubblewrap 的错误 | 容器里不能创建 user namespace，Codex 的沙箱启动不了 | 确认容器是用仓库里的 compose 文件创建的（含 `seccomp=unconfined`，`docker inspect -f '{{.HostConfig.SecurityOpt}}' <容器>`）；内核不允许非特权 user namespace 时改用 ADR-0007 的方案 B |

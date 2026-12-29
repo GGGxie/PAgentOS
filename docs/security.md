@@ -75,7 +75,7 @@ Phase 1 的威胁模型是"Agent 会犯错、会被误导，但不是有意对�
 4. **沙箱允许读取主目录（宿主机安装）。** macOS seatbelt 的 `workspace-write` 只限制写入，Codex 和它运行的命令能读取 `~/.ssh`、`~/.hermes/.env` 等文件；Codex 有网络（要访问 Paperclip API 和模型网关），存在外传风险。Docker 部署的容器看不到主目录。（[#27](https://github.com/GGGxie/PAgentOS/issues/27)）
 5. **执行者可以写出"骗过测试"的代码**，例如按调用方返回不同结果。受保护路径只能防止修改测试文件本身，需要人工审阅 diff 后再合并。（[#28](https://github.com/GGGxie/PAgentOS/issues/28)）
 6. **Codex 进程持有网关 key。** key 以 `OPENAI_API_KEY` 注入 Codex 的进程。Codex 执行的命令能否读到它，取决于 Codex 的 `shell_environment_policy`（默认排除名称含 KEY、SECRET、TOKEN 的变量），这一点尚未在 0.160.0 上验证。（[#33](https://github.com/GGGxie/PAgentOS/issues/33)）
-7. **Docker 部署中代理与 Paperclip 是同一个用户。** 代理能读取 Paperclip 数据卷（数据库、secret 主密钥）和 Paperclip 进程环境中的签名密钥；Codex 的沙箱只限制写入。改用 `--isolation container` 时，Codex 还能写这些数据和数据目录中所有仓库的 `.git`；为保留沙箱而启用 `seccomp=unconfined` 时，容器进程不再受 seccomp 过滤（ADR-0007 的方案 A、B；[#27](https://github.com/GGGxie/PAgentOS/issues/27)）。
+7. **Docker 部署中代理与 Paperclip 是同一个用户。** 代理能读取 Paperclip 数据卷（数据库、secret 主密钥）和 Paperclip 进程环境中的签名密钥；Codex 的沙箱只限制写入。为保留沙箱，compose 启用了 `seccomp=unconfined`（ADR-0007 的方案 A，2026-12-29 用户选定）：容器进程不再受 seccomp 过滤，系统调用范围与这台机器上普通用户的进程相同。改用方案 B（`--isolation container`）时保留 seccomp，但 Codex 还能写这些数据和数据目录中所有仓库的 `.git`（[#27](https://github.com/GGGxie/PAgentOS/issues/27)）。
 8. **Paperclip 的地址被别的服务占用时，board key 会发给占用者。** 健康检查不提供实例标识，发送 key 之前无法确认对端就是自己的实例。对端不接受时命令失败（HTTP 401），不会写入，但 key 已经发出。启动脚本拒绝在被占用的端口上启动，避免了 Paperclip 自动换端口造成的偏移；Paperclip 停止期间端口被别的程序占用的情况仍然存在（见 [deployment.md](deployment.md)"端口"）。
 9. **同一份 MCP 授权不能在两台机器上同时使用。** 刷新令牌每次使用后轮换，旧令牌被重放时 Paperclip 吊销整个授权。迁移后要停掉旧机器上的 Hermes gateway，或在新机器上重新 `hermes mcp login`。
 10. **Assistant MCP 是实验功能。** 关闭实验开关 `enablePublicMcp` 后连接停止工作；上游的接口可能变化。
