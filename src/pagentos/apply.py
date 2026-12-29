@@ -31,6 +31,11 @@ ENTRY_FILE = "AGENTS.md"
 META_SLUG = "pagentosSlug"
 META_INSTRUCTIONS = "pagentosInstructionsHash"
 CODEX_PROVIDER_ID = "pagentos_gateway"
+# Codex refuses to start outside a git repository ("Not inside a trusted directory and --skip-git-repo-check was
+# not specified", exit 1). Task runs are in git worktrees, but Paperclip's harness probe runs in the server's
+# working directory, /app in the Docker image, so without the flag the agents never pass their check (2026-12-29).
+# Paperclip does not add the flag a second time when extraArgs carry it.
+SKIP_GIT_REPO_CHECK = "--skip-git-repo-check"
 # Written by Paperclip itself; kept as they are when the adapter configuration is replaced.
 SERVER_ADAPTER_KEYS = ("instructionsBundleMode", "instructionsRootPath", "instructionsEntryFile",
                        "instructionsFilePath", "paperclipSkillSync")
@@ -126,8 +131,9 @@ def desired_adapter_config(spec: AgentSpec, machine: Machine, overrides: dict[st
             # Docker deployment, choice B of ADR-0007: the container cannot start Codex's sandbox
             # and is the only boundary.
             config["dangerouslyBypassApprovalsAndSandbox"] = True
-        if overrides:
-            config.update(overrides)
+        overrides = overrides or {}
+        config.update({k: v for k, v in overrides.items() if k != "extraArgs"})
+        config["extraArgs"] = [SKIP_GIT_REPO_CHECK, *overrides.get("extraArgs", [])]
     return config
 
 

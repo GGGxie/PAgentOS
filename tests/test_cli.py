@@ -87,7 +87,9 @@ def test_container_isolation_is_only_for_the_docker_deployment(capsys, monkeypat
 
 
 def test_apply_needs_the_pinned_codex_in_the_data_directory(home, tmp_path, capsys, monkeypatch):
-    monkeypatch.setattr(cli, "project_root", lambda: Path(__file__).resolve().parents[1])
+    # The repository's declaration in the isolated checkout: the real checkout may hold a deploy/docker/.env
+    # of this machine's deployment, which fixes the data directory.
+    (home / "paperclip").symlink_to(Path(__file__).resolve().parents[1] / "paperclip", target_is_directory=True)
     monkeypatch.setattr(cli, "PaperclipClient", lambda *a, **k: pytest.fail("must not contact Paperclip"))
     assert cli.main(["apply", "--data-dir", str(tmp_path / "data")]) == 1
     message = json.loads(capsys.readouterr().out)["error"]["message"]

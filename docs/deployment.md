@@ -30,7 +30,7 @@ scripts/setup.sh [--yes] [--skip-hermes] [--restore BACKUP] [--codex-api-key-fil
 2. 部署 Paperclip。
    - Mac：`scripts/paperclip.sh check-install` 检查安装是否完整，不完整时安装固定版本；`--restore` 时先恢复备份；创建测试仓库 `repos/sample-app`；启动。
    - Linux：`scripts/docker-setup.sh`；询问后执行 `docker-compose up -d`（用户不在 docker 组里时用 sudo）；服务器回答后检查容器里的 Codex 沙箱。
-3. 第一次部署时，等你在浏览器里打开 `http://localhost:<端口>`，注册并认领实例，成为第一个管理员。
+3. 第一次部署时，等你在浏览器里打开 `http://localhost:<端口>`，注册并认领实例，成为第一个管理员。认领后 Paperclip 会显示新公司的引导页（"Connect a model"）：跳过它，不要连接模型。公司和两个代理由第 5 步的 apply 创建，用 `pagentos.yaml` 里的网关；有了公司之后引导页不再出现。
 4. `bin/pagentos board-login`：打印一个链接，在已登录的浏览器里批准。保存的 key 还有效时跳过。
 5. `bin/pagentos apply`。
 6. 配置 Hermes（`--skip-hermes` 时跳过）。
@@ -261,6 +261,7 @@ uv run python scripts/it-instance.py stop DIR   # 删除容器和 DIR
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | 代理是 paused，`lifecycleError` 说认证失败或执行测试超时 | 网关地址、模型或 key 不对；不用网关时 Codex 没有登录 | 看 apply 输出里代理的 `lifecycleError`。改正 `pagentos.yaml` 或换 key 后重新 apply，apply 会触发一次重新检查；不用网关时先 `scripts/paperclip.sh codex-login` |
+| 代理是 paused，`lifecycleError` 只说 "The execution test did not pass" | 看不到原因的探针失败。2026-12-29 之前的 apply 没有给 Codex 加 `--skip-git-repo-check`，探针在不是 git 仓库的目录里被 Codex 拒绝 | 更新本仓库后重新 apply。仍然失败时，用 board key 调 `POST /api/companies/<公司>/adapters/codex_local/test-environment`（`agentId` 和代理的 `adapterConfig`）看每一项检查 |
 | `lifecycleError` 说 execution command was not found | `<数据目录>/bin/codex` 指向的文件不存在 | `scripts/paperclip.sh check-install`；不完整时先停止 Paperclip，再 `scripts/paperclip.sh install`（会先删掉 node_modules） |
 | 重启时内嵌 PostgreSQL 起不来（`Library not loaded`） | `deploy/paperclip/node_modules` 里的库文件丢了 | 同上 |
 | `doctor` 报 Node 版本错误 | 没有使用项目内的 Node | 用 `scripts/paperclip.sh` 启动 |

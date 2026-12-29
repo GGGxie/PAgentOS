@@ -57,6 +57,8 @@ def test_first_apply_creates_everything_and_a_second_apply_writes_nothing(fake, 
         config = agent["adapterConfig"]
         assert config["command"] == str(data_dir / "bin" / "codex")
         assert config["engine"] == "cli" and config["dangerouslyBypassApprovalsAndSandbox"] is False
+        # Paperclip's harness probe runs outside any git repository; Codex refuses that without the flag
+        assert config["extraArgs"] == ["--skip-git-repo-check"]
         assert agent["runtimeConfig"]["heartbeat"] == {"enabled": False, "wakeOnDemand": True, "maxConcurrentRuns": 1}
         assert agent["metadata"]["pagentosSlug"] == slug
     codex_instructions = fake.instructions[codex["id"]]
@@ -115,6 +117,7 @@ def test_the_gateway_key_becomes_a_secret_and_the_adapter_converges(fake, state,
         config = fake.agent_named(name)["adapterConfig"]
         assert config["model"] == "test-model"
         assert 'model_providers.pagentos_gateway.base_url="https://gateway.example.test/v1"' in config["extraArgs"]
+        assert config["extraArgs"].count("--skip-git-repo-check") == 1
         assert config["env"]["OPENAI_API_KEY"]["secretId"] == secret["id"]
         assert "CODEX_HOME" in config["env"]  # added by Paperclip, not by apply
 
@@ -126,7 +129,7 @@ def test_the_gateway_key_becomes_a_secret_and_the_adapter_converges(fake, state,
 
     run(fake, state, data_dir)  # gateway removed from pagentos.yaml
     config = fake.agent_named("Codex Engineer")["adapterConfig"]
-    assert not {"model", "extraArgs", "env"} & config.keys()
+    assert not {"model", "env"} & config.keys() and config["extraArgs"] == ["--skip-git-repo-check"]
     assert config["instructionsBundleMode"] == "managed"
 
 
