@@ -15,6 +15,8 @@
 #   PAGENTOS_DATA_DIR          数据目录，必须在本仓库之外（旧版 .env 里的 PAGENT_DATA_DIR 也会沿用）
 #   PAGENTOS_PORT              端口，默认 3100（宿主机 127.0.0.1 和容器内相同）
 #   PAGENTOS_TRUSTED_ORIGINS   浏览器经端口转发用其他本地端口访问时的地址，逗号分隔，例如 http://localhost:3101
+#   PAGENTOS_DOCKER_NAME       容器、数据卷和 Compose 项目名里的名字，默认是用户名。同一个用户在这台机器上再起一套
+#                              （例如在临时克隆里验证部署）时换一个，否则会用上正式部署的容器和数据卷
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -71,14 +73,17 @@ PORT="${PORT:-3100}"
 if [ -n "${PAGENTOS_TRUSTED_ORIGINS+set}" ]; then ORIGINS="$PAGENTOS_TRUSTED_ORIGINS"; else ORIGINS="$(saved PAGENTOS_TRUSTED_ORIGINS)"; fi
 [[ "$ORIGINS" =~ ^[A-Za-z0-9.:/,_-]*$ ]] || die "invalid PAGENTOS_TRUSTED_ORIGINS '$ORIGINS' (comma separated, e.g. http://localhost:3101)"
 # Docker 守护进程是多人共用的：容器、数据卷和 Compose 项目名都带上用户名，避免与其他人的同名项目冲突
-OWNER="$(id -un | tr -c 'A-Za-z0-9_.\n-' '-')"
+NAME="${PAGENTOS_DOCKER_NAME:-$(saved PAGENTOS_DOCKER_NAME)}"
+NAME="${NAME:-$(id -un)}"
+NAME="$(printf '%s' "$NAME" | tr -c 'A-Za-z0-9_.-' '-')"
 # 临时文件以 .env 结尾，中途退出时留下的文件同样被 .gitignore 排除
 tmp="$(mktemp --suffix=.env "$DOCKER_DIR/.compose-XXXXXX")"
 cat >"$tmp" <<EOF
 # Written by scripts/docker-setup.sh on every run; change values through its variables (see the script header).
 # Docker Compose variables of deploy/docker, no secrets. The data directory is mounted into the container at the same path.
-COMPOSE_PROJECT_NAME=pagentos_$OWNER
-PAGENTOS_CONTAINER=pagentos-paperclip-$OWNER
+PAGENTOS_DOCKER_NAME=$NAME
+COMPOSE_PROJECT_NAME=pagentos_$NAME
+PAGENTOS_CONTAINER=pagentos-paperclip-$NAME
 PAGENTOS_PORT=$PORT
 PAGENTOS_TRUSTED_ORIGINS=$ORIGINS
 PAGENTOS_UID=$(id -u)
@@ -109,14 +114,17 @@ fi
 
 URL_FLAG=""
 [ "$PORT" = "3100" ] || URL_FLAG=" --url http://127.0.0.1:$PORT"
+# 用户在 docker 组里时不需要 sudo
+SUDO=""
+docker info >/dev/null 2>&1 || SUDO="sudo "
 cat <<EOF
 
-Ready. Next steps (docker needs sudo on this machine):
+Ready. Next steps:
   1. Start Paperclip (after changing docker-compose.yml or .env, run it again to recreate the container):
-       cd $DOCKER_DIR && sudo docker-compose up -d
+       cd $DOCKER_DIR && ${SUDO}docker-compose up -d
   2. Check that the Codex sandbox works inside the container (expected: workspace-ok, then "Read-only file
      system" for /paperclip, net-blocked, rc=3):
-       sudo docker exec -u node -w /tmp pagentos-paperclip-$OWNER $DATA/bin/codex sandbox \\
+       ${SUDO}docker exec -u node -w /tmp pagentos-paperclip-$NAME $DATA/bin/codex sandbox \\
          -c 'sandbox_mode="workspace-write"' -c sandbox_workspace_write.network_access=false -- \\
          /bin/sh -c 'touch ok && echo workspace-ok; touch /paperclip/probe; curl -s -m 5 https://github.com >/dev/null || echo net-blocked; exit 3'; echo rc=\$?
      If it fails (bubblewrap cannot create a namespace), choose A or B in the security_opt comment of

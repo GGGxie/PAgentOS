@@ -43,27 +43,13 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE = ROOT / "deploy" / "docker" / "docker-compose.yml"
+# The entrypoint deploy/docker uses too: with USER_UID set to the host user, the image's server cannot create the
+# embedded PostgreSQL library aliases it needs, so this script creates them as root, then runs the given command.
+ENTRYPOINT = ROOT / "deploy" / "docker" / "pagentos-entrypoint.sh"
+ENTRYPOINT_IN_CONTAINER = "/usr/local/bin/pagentos-entrypoint.sh"
 MARKER = ".pagentos-it.json"
 HEALTH_TIMEOUT_SEC = 300
 SIGNING_SECRETS = ("BETTER_AUTH_SECRET", "PAPERCLIP_TOOL_ACTION_SIGNING_SECRET", "PAPERCLIP_AGENT_JWT_SECRET")
-# The image's /app/node_modules belongs to uid 1000, the image's node user. With USER_UID set to the host user,
-# the entrypoint remaps node but leaves /app alone, and the server's first start fails creating the
-# libcrypto.so.1 and libssl.so.1 aliases next to the embedded PostgreSQL libraries (EACCES; Paperclip 2026.1117.0,
-# same entrypoint in 2026.1221.0). Create the aliases as root first, named the way the server names them
-# (packages/db/src/embedded-postgres-native.ts), so the image's directories stay read-only for node; then run the
-# image's own entrypoint and command.
-PREPARE = r"""
-for dir in /app/node_modules/.pnpm/embedded-postgres@*/node_modules/@embedded-postgres/linux-*/native/lib; do
-  [ -d "$dir" ] || continue
-  for lib in "$dir"/lib*.so.*; do
-    [ -f "$lib" ] && [ ! -L "$lib" ] || continue
-    name=${lib##*/}
-    alias=$(printf '%s\n' "$name" | sed -nE 's/^(lib.+\.so\.[0-9]+)\.[0-9]+(\.[0-9]+)?$/\1/p')
-    if [ -n "$alias" ] && [ ! -e "$dir/$alias" ]; then ln -s "$name" "$dir/$alias"; fi
-  done
-done
-exec "$@"
-"""
 
 
 class Failure(RuntimeError):
@@ -179,7 +165,8 @@ def start(port: int | None, image: str | None) -> dict[str, Any]:
                "--env", f"PAPERCLIP_PUBLIC_URL=http://localhost:{port}", "--env", "PAPERCLIP_ALLOWED_HOSTNAMES=127.0.0.1",
                "--env", "PAPERCLIP_TELEMETRY_DISABLED=1", "--env", "DO_NOT_TRACK=1",
                "--volume", f"{instance}:/paperclip", "--volume", f"{work}:{work}",
-               "--entrypoint", "/bin/sh", image, "-c", PREPARE, "sh", *run_as_image)
+               "--volume", f"{ENTRYPOINT}:{ENTRYPOINT_IN_CONTAINER}:ro",
+               "--entrypoint", ENTRYPOINT_IN_CONTAINER, image, *run_as_image)
         progress("waiting for Paperclip (the first start creates the database) ...")
         health = wait_for_health(url, container)
         if health.get("deploymentMode") != "authenticated" or health.get("bootstrapStatus") != "bootstrap_pending":

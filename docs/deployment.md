@@ -12,8 +12,8 @@
 | macOS arm64 或 Linux | — | 在 macOS arm64 上验证过。Linux 上做宿主机安装需要 glibc ≥ 2.28（Node 24 官方二进制的要求）；更旧的 Linux（如开发机的 CentOS 7）用 Docker 部署 |
 | git | 2.28+ | Linux 上要排在 `/usr/bin/git` 之前 |
 | uv | 0.9+ | `bin/pagentos` 的 Python 环境（Python 3.11，由 uv 管理） |
-| Docker、docker-compose | 20.10、1.18+ | 只用于 Docker 部署，需要 sudo |
-| Hermes | 最新版（实测 v0.23.5） | 需要 MCP 的 OAuth 设备码登录（`hermes mcp login --flow`）。`setup.sh` 会询问是否安装或升级 |
+| Docker、docker-compose | 20.10、1.18+ | 只用于 Docker 部署。用户不在 docker 组里时，docker 命令要用 sudo |
+| Hermes | 最新版（实测 v0.23.5） | 需要 MCP 的 OAuth 设备码登录（`hermes mcp login --flow`）。`setup.sh` 会询问是否安装或升级。开发机（glibc 2.17）装不了最新版，见下面"开发机" |
 | 网络 | nodejs.org、registry.npmjs.org、PyPI；Docker 部署还要 ghcr.io | 只在安装时需要 |
 
 Codex 不需要单独安装：使用 Paperclip 依赖中固定的 0.160.0，链接为 `<数据目录>/bin/codex`。
@@ -29,7 +29,7 @@ scripts/setup.sh [--yes] [--skip-hermes] [--restore BACKUP] [--codex-api-key-fil
 1. `uv sync`。
 2. 部署 Paperclip。
    - Mac：`scripts/paperclip.sh check-install` 检查安装是否完整，不完整时安装固定版本；`--restore` 时先恢复备份；创建测试仓库 `repos/sample-app`；启动。
-   - Linux：`scripts/docker-setup.sh`；询问后执行 `sudo docker-compose up -d`；检查容器里的 Codex 沙箱。
+   - Linux：`scripts/docker-setup.sh`；询问后执行 `docker-compose up -d`（用户不在 docker 组里时用 sudo）；服务器回答后检查容器里的 Codex 沙箱。
 3. 第一次部署时，等你在浏览器里打开 `http://localhost:<端口>`，注册并认领实例，成为第一个管理员。
 4. `bin/pagentos board-login`：打印一个链接，在已登录的浏览器里批准。保存的 key 还有效时跳过。
 5. `bin/pagentos apply`。
@@ -125,7 +125,7 @@ hermes mcp login paperclip --flow device               # 令牌绑定在原来�
 
 ## 开发机（Docker Compose）
 
-Paperclip 运行在官方镜像里；`bin/pagentos` 和 Hermes 在宿主机上运行。数据目录按相同路径挂进容器，容器看不到本仓库和宿主机主目录。设计与取舍见 [ADR-0007](adr/0007-container-deployment.md)。
+Paperclip 运行在官方镜像里；`bin/pagentos` 和 Hermes 在宿主机上运行。数据目录按相同路径挂进容器，容器看不到宿主机主目录，本仓库里只看得到只读的入口脚本 `deploy/docker/pagentos-entrypoint.sh`。设计与取舍见 [ADR-0007](adr/0007-container-deployment.md)。下面的 docker 命令在用户不在 docker 组里时要加 sudo（`setup.sh` 会自己判断）。
 
 ```bash
 git clone https://github.com/GGGxie/PAgentOS.git ~/PAgentOS && cd ~/PAgentOS
@@ -136,7 +136,7 @@ scripts/setup.sh
 
 ```bash
 scripts/docker-setup.sh                         # 不需要 sudo：.venv、数据目录（codex、测试仓库、worktree）、.env、paperclip.env
-(cd deploy/docker && sudo docker-compose up -d)
+(cd deploy/docker && docker-compose up -d)
 # 运行 docker-setup.sh 最后打印的 docker exec 命令，检查容器里的 Codex 沙箱。
 # 不可用时按 docker-compose.yml 里 security_opt 注释的方案 A 或 B 处理（取舍见 ADR-0007）
 # 浏览器：把开发机的 3100 端口转发到本地，打开 http://localhost:3100，注册并认领实例
@@ -152,13 +152,16 @@ bin/pagentos apply --codex-api-key-file <key 文件>   # 先写好 ~/pagentos-da
 | 数据目录 | `~/pagentos-data`（权限 700）：`bin/codex`（指向 `codex-0.160.0/`）、`repos/`、`worktrees/`、`pagentos.yaml` |
 | 本机设置 | `.runtime/pagentos.env`（权限 600）：board key、地址、公司 ID |
 
-- 端口与浏览器地址：作为 `docker-setup.sh` 的环境变量传入 `PAGENTOS_PORT=<端口>`。浏览器经端口转发用其他本地端口访问时，再传入 `PAGENTOS_TRUSTED_ORIGINS=http://localhost:<本地端口>`。然后执行 `sudo docker-compose up -d` 重建容器。端口不是 3100 时，`board-login` 加 `--url http://127.0.0.1:<端口>`。
-- Hermes 要和 Paperclip 在同一台机器上，或者把端口按相同的端口号转发到 Hermes 所在的机器：MCP 的地址绑定在 `http://localhost:<端口>` 上（这种转发没有实测）。
+- 端口与浏览器地址：作为 `docker-setup.sh` 的环境变量传入 `PAGENTOS_PORT=<端口>`。浏览器经端口转发用其他本地端口访问时，再传入 `PAGENTOS_TRUSTED_ORIGINS=http://localhost:<本地端口>`。然后执行 `docker-compose up -d` 重建容器。端口不是 3100 时，`board-login` 加 `--url http://127.0.0.1:<端口>`。
+- 入口脚本：compose 让容器先运行 `pagentos-entrypoint.sh`，再运行镜像自己的入口和命令。镜像的 `/app/node_modules` 属于 uid 1000，`USER_UID` 设为宿主机用户时，服务器创建内嵌 PostgreSQL 的库链接失败（`EACCES`），启动不了；这个脚本以 root 先建好链接。升级镜像时核对 compose 里的 `command` 与新镜像的 `ENTRYPOINT` + `CMD` 相同（[#34](https://github.com/GGGxie/PAgentOS/issues/34)）。
+- Codex 沙箱：开发机（CentOS 7，Docker 20.10）上 Docker 默认的 seccomp 配置不允许 bubblewrap 创建 namespace，`setup.sh` 的检查会失败并提示选方案 A 或 B；启用方案 A 后检查通过（2026-12-29 实测）。
+- 在同一台机器上再起一套（例如在临时克隆里验证部署）：运行 `docker-setup.sh` 或 `setup.sh` 时设置 `PAGENTOS_DOCKER_NAME=<另一个名字>`，同时换 `PAGENTOS_DATA_DIR` 和 `PAGENTOS_PORT`。容器、数据卷和 Compose 项目名默认都带用户名，不换名字会用上正式部署的容器和数据卷。
+- Hermes 要和 Paperclip 在同一台机器上，或者把端口按相同的端口号转发到 Hermes 所在的机器：MCP 的地址绑定在 `http://localhost:<端口>` 上（这种转发没有实测）。开发机上装不了最新版 Hermes（2026-12-29，v1.1.2）：它的 lockfile 只支持 Python 3.14，Pillow 13 和 pillow-heif 1.9 的 Linux 预编译包要求 glibc 2.28，CentOS 7 是 2.17，`uv sync` 只能从源码编译，缺少头文件而失败（[#37](https://github.com/GGGxie/PAgentOS/issues/37)）。
 - 仓库放在数据目录下：`git clone <地址> ~/pagentos-data/repos/<名称>`，再写进 `pagentos.yaml`。
 - board key 30 天过期；命令报 key 被拒绝时，重新运行 `bin/pagentos board-login`。
-- 备份：`bin/pagentos backup` 暂不支持 Docker 部署（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。Paperclip 每小时在数据卷里自动备份到 `/paperclip/instances/default/data/backups`，可以用 `sudo docker cp pagentos-paperclip-<用户名>:/paperclip/instances/default/data/backups <目录>` 复制出来。
-- 停止与升级：`sudo docker-compose stop` 停止；`sudo docker-compose down` 删除容器，数据卷保留（不要加 `-v`）。升级时同时修改 compose 文件中的镜像版本和 `deploy/paperclip/package.json`（含 lockfile），先复制一份备份，再运行 `scripts/docker-setup.sh`（安装新 lockfile 对应的 Codex）和 `sudo docker-compose up -d`。
-- 完全移除：`sudo docker-compose down` 后，确认数据不再需要，再删除数据卷（`sudo docker volume rm pagentos-paperclip-<用户名>-data`，会删除全部任务记录）和数据目录。
+- 备份：`bin/pagentos backup` 暂不支持 Docker 部署（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。Paperclip 每小时在数据卷里自动备份到 `/paperclip/instances/default/data/backups`，可以用 `docker cp pagentos-paperclip-<用户名>:/paperclip/instances/default/data/backups <目录>` 复制出来。
+- 停止与升级：`docker-compose stop` 停止；`docker-compose down` 删除容器，数据卷保留（不要加 `-v`）。升级时同时修改 compose 文件中的镜像版本和 `deploy/paperclip/package.json`（含 lockfile），先复制一份备份，再运行 `scripts/docker-setup.sh`（安装新 lockfile 对应的 Codex）和 `docker-compose up -d`。
+- 完全移除：`docker-compose down` 后，确认数据不再需要，再删除数据卷（`docker volume rm pagentos-paperclip-<用户名>-data`，会删除全部任务记录）和数据目录。
 
 ## 备份、恢复与迁移
 
@@ -240,7 +243,7 @@ uv run python scripts/it-instance.py stop DIR   # 删除容器和 DIR
 - 和 `deploy/docker` 一样是 authenticated 模式（这台机器多人共用），镜像也是 compose 文件里固定的那个。浏览器里的三步（注册、认领管理员、批准 board key）由脚本用同样的 API 请求完成，board key 写在 `DIR/it.env`（权限 600）。
 - `DIR` 是新建的临时目录（权限 700）。实例数据在 `DIR/instance`（容器里的 `/paperclip`）；`DIR/work` 按相同路径挂进容器，`--basetemp` 要放在它下面，测试交给 Paperclip 的仓库、worktree 和 codex 替身在容器里才看得到。
 - 端口只发布在 `127.0.0.1`；签名密钥用 `--env-file` 传入，不出现在进程列表里。除了 `DIR` 和这个容器，不写别的地方（不碰 `~/pagentos-data`、`~/.hermes`、`.runtime/`、`deploy/docker/.env`）。
-- 镜像里的 `/app/node_modules` 属于 uid 1000。入口脚本把 node 用户改成宿主机用户（`USER_UID`）后，服务器第一次启动时在内嵌 PostgreSQL 的库目录里创建 `libcrypto.so.1`、`libssl.so.1` 失败（`EACCES`），启动不了。脚本让容器先以 root 创建这两个链接，再运行镜像自己的入口和命令。`deploy/docker` 用同样的 `USER_UID` 设置，也会遇到这个问题，见 [#34](https://github.com/GGGxie/PAgentOS/issues/34)。
+- 和 compose 一样，容器先运行 `deploy/docker/pagentos-entrypoint.sh`（只读挂载），再运行镜像自己的入口和命令。原因见上面"开发机（Docker Compose）"的"入口脚本"。
 - 中途失败时容器和目录会保留，错误信息里有 `docker logs` 和 `stop` 的命令。找遗留的容器：`docker ps -a --filter label=pagentos.it.dir`。
 
 ## 停止、升级、回滚
@@ -274,6 +277,7 @@ uv run python scripts/it-instance.py stop DIR   # 删除容器和 DIR
 | 任务停在 `in_review`，QA Reviewer 一直没有运行 | Paperclip 在交接时没有唤醒 QA（[#43](https://github.com/GGGxie/PAgentOS/issues/43)） | 等 Codex Engineer 安排的 monitor（转到 `in_review` 后 10 分钟）；等不及时在任务上写一条评论，评论会唤醒 QA。界面上的 Retry 在这种情况下不起作用 |
 | 代理运行失败：`Agent token did not verify` | Paperclip 进程环境里有指向别处的 `PAPERCLIP_API_URL` | 用 `scripts/paperclip.sh` 启动（会清除这个变量） |
 | `docker-compose up` 报 `port is already allocated` | 开发机上这个端口已被占用（例如另一个 Paperclip 容器） | 停掉占用者，或换端口 |
-| 注册或登录报 `Invalid origin` | 浏览器经端口转发用了其他本地端口 | `PAGENTOS_TRUSTED_ORIGINS=http://localhost:<本地端口> scripts/docker-setup.sh`，再 `sudo docker-compose up -d` |
+| 注册或登录报 `Invalid origin` | 浏览器经端口转发用了其他本地端口 | `PAGENTOS_TRUSTED_ORIGINS=http://localhost:<本地端口> scripts/docker-setup.sh`，再 `docker-compose up -d` |
+| 容器反复重启，日志里有 `EACCES: permission denied, symlink 'libcrypto.so.1.1'` | 容器没有经过 `pagentos-entrypoint.sh`（compose 文件被改过，或者自己用 `docker run` 启动） | 用仓库里的 `deploy/docker/docker-compose.yml` 重建容器 |
 | apply 报 `not under <数据目录>`（Docker 部署） | 仓库路径不在数据目录中 | 把仓库 clone 到数据目录 |
 | Codex 运行退出码 101，输出里有 bubblewrap 的错误 | 容器里不能创建 user namespace，Codex 的沙箱启动不了 | 见 ADR-0007 的方案 A、B |

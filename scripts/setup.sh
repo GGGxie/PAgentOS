@@ -10,7 +10,8 @@
 #   --codex-api-key-file F   模型网关的 key（权限 600），交给 bin/pagentos apply；只在第一次或轮换时需要
 #   --isolation container    Docker 部署选了 ADR-0007 的方案 B 时
 #
-# Mac：宿主机安装（scripts/paperclip.sh）。Linux：Docker 部署（scripts/docker-setup.sh，docker 需要 sudo）。
+# Mac：宿主机安装（scripts/paperclip.sh）。Linux：Docker 部署（scripts/docker-setup.sh；用户不在 docker 组里时，
+# docker 命令用 sudo 执行）。
 # 两者都是 authenticated 模式。宿主机安装的全部状态在数据目录（PAGENTOS_DATA_DIR，默认 ~/pagentos-data）；
 # Docker 部署的 Paperclip 实例（数据库、secret 主密钥等）在 Docker 数据卷里，仓库、worktree、codex 在数据目录。
 #
@@ -121,17 +122,24 @@ case "$(uname -s)" in
     DATA="$(sed -n 's/^PAGENTOS_DATA_DIR=//p' "$COMPOSE_ENV")"
     CONTAINER="$(sed -n 's/^PAGENTOS_CONTAINER=//p' "$COMPOSE_ENV")"
     URL="http://127.0.0.1:$PORT"
+    # 用户在 docker 组里时不需要 sudo
+    SUDO=""
+    docker info >/dev/null 2>&1 || SUDO="sudo"
+    as_docker_user() { if [ -n "$SUDO" ]; then sudo "$@"; else "$@"; fi; }
     if [ -n "$(health_field status)" ]; then
       note "Paperclip answers at $URL"
     else
-      confirm "Start the container now (sudo docker-compose up -d in deploy/docker)?" \
-        || die "start it yourself (cd deploy/docker && sudo docker-compose up -d), then run scripts/setup.sh again"
-      (cd "$ROOT/deploy/docker" && sudo docker-compose up -d)
+      confirm "Start the container now (${SUDO:+sudo }docker-compose up -d in deploy/docker)?" \
+        || die "start it yourself (cd deploy/docker && ${SUDO:+sudo }docker-compose up -d), then run scripts/setup.sh again"
+      (cd "$ROOT/deploy/docker" && as_docker_user docker-compose up -d)
     fi
     if [ "$ISOLATION" != "container" ]; then
+      # 刚创建的容器里，入口脚本还没把 node 改成宿主机用户时，docker exec -u node 进不了数据目录（Permission denied）：
+      # 等服务器回答再检查
+      for _ in $(seq 1 90); do [ -n "$(health_field status)" ] && break; sleep 2; done
       note "checking that the Codex sandbox works inside the container"
       rc=0
-      out="$(sudo docker exec -u node -w /tmp "$CONTAINER" "$DATA/bin/codex" sandbox \
+      out="$(as_docker_user docker exec -u node -w /tmp "$CONTAINER" "$DATA/bin/codex" sandbox \
         -c 'sandbox_mode="workspace-write"' -c sandbox_workspace_write.network_access=false -- \
         /bin/sh -c 'touch ok && echo workspace-ok; touch /paperclip/probe; curl -s -m 5 https://github.com >/dev/null || echo net-blocked; exit 3' 2>&1)" || rc=$?
       if [ "$rc" = 3 ] && grep -q workspace-ok <<<"$out" && grep -q net-blocked <<<"$out" && grep -q "Read-only file system" <<<"$out"; then
@@ -139,8 +147,9 @@ case "$(uname -s)" in
       else
         echo "$out" >&2
         die "the Codex sandbox does not work in the container (rc=$rc). Choose A or B in the security_opt comment of
-deploy/docker/docker-compose.yml (docs/adr/0007-container-deployment.md), then run scripts/setup.sh again
-(with --isolation container for B)"
+deploy/docker/docker-compose.yml (docs/adr/0007-container-deployment.md). For A, recreate the container
+(cd deploy/docker && ${SUDO:+sudo }docker-compose up -d), then run scripts/setup.sh again; for B, run it again with
+--isolation container"
       fi
     fi
     ;;
