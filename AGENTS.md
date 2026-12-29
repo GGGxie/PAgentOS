@@ -11,8 +11,8 @@
 - `paperclip/`：Paperclip 的期望配置。`company.yaml`（公司、实验开关、代理列表、公开项目）、`agents/<名称>/agent.yaml` 和 `AGENTS.md`（代理配置和托管指令）、`pagentos.example.yaml`（数据目录里私有配置的示例）
 - `hermes/`：合并进 Hermes 的连接配置片段 `config.yaml` 和技能 `skills/paperclip-work`
 - `src/pagentos/`：`bin/pagentos` 的实现（`apply.py`、`spec.py`、`hermes.py`、`backup.py`、`paperclip.py` 客户端、`config.py`、`cli.py`）
-- `scripts/`：`setup.sh`（一键部署）、`paperclip.sh`（宿主机安装的 Paperclip）、`paperclip-db.mjs`（数据库备份、恢复、演练）、`docker-setup.sh`、`install-node.sh`、`fetch-codex.py`、`make-sample-repo.sh`
-- `tests/`：单元测试；`tests/paperclip_fake.py` 是 Paperclip API 的内存替身；`tests/test_live_apply.py` 是对真实 Paperclip 的集成测试
+- `scripts/`：`setup.sh`（一键部署）、`paperclip.sh`（宿主机安装的 Paperclip）、`paperclip-db.mjs`（数据库备份、恢复、演练）、`docker-setup.sh`、`install-node.sh`、`fetch-codex.py`、`make-sample-repo.sh`、`it-instance.py`（开发机上集成测试用的临时 Paperclip）
+- `tests/`：单元测试；`tests/paperclip_fake.py` 是 Paperclip API 的内存替身；`tests/test_live_apply.py`、`tests/test_live_flow.py` 是对真实 Paperclip 的集成测试
 - `evals/fixtures/sample-app/`：MVP 测试仓库源码（包含故意保留的 Bug，不要修复）
 - `deploy/docker/`：开发机的 Docker Compose 部署（`scripts/docker-setup.sh` 生成 `.env` 和 `paperclip.env`，不要提交）；`deploy/paperclip/`：宿主机安装的固定版本 Paperclip
 - `docs/`：规格、架构、安全、部署、ADR
@@ -36,6 +36,7 @@ uv sync
 uv run pytest -q                                  # 单元测试（集成测试默认跳过）
 PAGENTOS_IT=1 PAGENTOS_IT_URL=http://127.0.0.1:<端口> uv run pytest -q -m integration
                                                   # 集成测试：对一个临时的 local_trusted Paperclip（docs/deployment.md"测试用的临时实例"）
+uv run python scripts/it-instance.py start        # Linux 开发机：在 Docker 里起临时实例，按输出运行集成测试，最后 stop
 bin/pagentos --help
 ```
 

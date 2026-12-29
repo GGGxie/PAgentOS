@@ -226,6 +226,23 @@ PAGENTOS_IT=1 PAGENTOS_IT_URL=http://127.0.0.1:3197 uv run pytest -q -m integrat
 
 也可以用 authenticated 的临时实例：在临时目录里新克隆本仓库，在克隆里运行 `PAGENTOS_DATA_DIR=<临时目录>/data PORT=3211 scripts/setup.sh --skip-hermes`（不碰 `~/pagentos-data` 和 `~/.hermes`）。运行集成测试时设置 `PAGENTOS_IT_URL=http://127.0.0.1:3211`，并把 `PAGENTOS_IT_BOARD_KEY` 设为那个克隆的 `.runtime/pagentos.env` 里的 `PAGENTOS_BOARD_API_KEY`。
 
+### 开发机（Linux）上的临时实例
+
+开发机上不能做宿主机安装，用 `scripts/it-instance.py` 在 Docker 里起临时实例（[#46](https://github.com/GGGxie/PAgentOS/issues/46)）：
+
+```bash
+uv run python scripts/it-instance.py start      # 输出临时目录 DIR、地址，以及下面三条命令
+set -a; . DIR/it.env; set +a
+uv run pytest -q -m integration --basetemp DIR/work/pytest
+uv run python scripts/it-instance.py stop DIR   # 删除容器和 DIR
+```
+
+- 和 `deploy/docker` 一样是 authenticated 模式（这台机器多人共用），镜像也是 compose 文件里固定的那个。浏览器里的三步（注册、认领管理员、批准 board key）由脚本用同样的 API 请求完成，board key 写在 `DIR/it.env`（权限 600）。
+- `DIR` 是新建的临时目录（权限 700）。实例数据在 `DIR/instance`（容器里的 `/paperclip`）；`DIR/work` 按相同路径挂进容器，`--basetemp` 要放在它下面，测试交给 Paperclip 的仓库、worktree 和 codex 替身在容器里才看得到。
+- 端口只发布在 `127.0.0.1`；签名密钥用 `--env-file` 传入，不出现在进程列表里。除了 `DIR` 和这个容器，不写别的地方（不碰 `~/pagentos-data`、`~/.hermes`、`.runtime/`、`deploy/docker/.env`）。
+- 镜像里的 `/app/node_modules` 属于 uid 1000。入口脚本把 node 用户改成宿主机用户（`USER_UID`）后，服务器第一次启动时在内嵌 PostgreSQL 的库目录里创建 `libcrypto.so.1`、`libssl.so.1` 失败（`EACCES`），启动不了。脚本让容器先以 root 创建这两个链接，再运行镜像自己的入口和命令。`deploy/docker` 用同样的 `USER_UID` 设置，也会遇到这个问题，见 [#34](https://github.com/GGGxie/PAgentOS/issues/34)。
+- 中途失败时容器和目录会保留，错误信息里有 `docker logs` 和 `stop` 的命令。找遗留的容器：`docker ps -a --filter label=pagentos.it.dir`。
+
 ## 停止、升级、回滚
 
 - 停止：`scripts/paperclip.sh stop`。重启后 Paperclip 自动恢复运行状态，已完成的任务不会重跑。

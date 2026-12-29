@@ -88,4 +88,4 @@ uv run pytest -q                                                                
 PAGENTOS_IT=1 PAGENTOS_IT_URL=http://127.0.0.1:<端口> uv run pytest -q -m integration   # 对临时 Paperclip 的集成测试
 ```
 
-集成测试要用一个临时的 Paperclip 实例，做法见 [docs/deployment.md](docs/deployment.md)"测试用的临时实例"。除了 `apply`，它还用脚本化的 codex 替身（不调用模型）按代理指令走一遍评审流程。
+集成测试要用一个临时的 Paperclip 实例，做法见 [docs/deployment.md](docs/deployment.md)"测试用的临时实例"；Linux 开发机上用 `scripts/it-instance.py` 在 Docker 里起。除了 `apply`，它还用脚本化的 codex 替身（不调用模型）按代理指令走一遍评审流程。

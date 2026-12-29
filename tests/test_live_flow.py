@@ -2,7 +2,8 @@
 
     PAGENTOS_IT=1 PAGENTOS_IT_URL=http://127.0.0.1:3197 uv run pytest -q -m integration
 
-Use the same disposable instance as tests/test_live_apply.py (docs/deployment.md, "测试用的临时实例"). The test
+Use the same disposable instance as tests/test_live_apply.py (docs/deployment.md, "测试用的临时实例"; on the
+Linux dev machine scripts/it-instance.py, with pytest's --basetemp in the directory it mounts). The test
 company's agents run tests/fake_codex.py instead of Codex, so no model is called: the stand-in does through the
 Paperclip API, with each run's own token, what the instructions tell the agent to do. It proves the Paperclip
 behaviors the instructions rely on, not what Codex or QA Reviewer would decide:
@@ -25,6 +26,7 @@ import dataclasses
 import json
 import os
 import shlex
+import shutil
 import sys
 import time
 import warnings
@@ -73,8 +75,14 @@ def test_the_review_gate_flow_of_the_agent_instructions(tmp_path):
     log = tmp_path / "fake-codex.jsonl"
     codex = data / "bin" / "codex"  # named codex: Paperclip runs its hello probe only for a command called codex
     codex.parent.mkdir()
-    codex.write_text(f"#!/bin/sh\nFAKE_CODEX_LOG={shlex.quote(str(log))} FAKE_CODEX_MONITOR_SEC={MONITOR_SEC} "
-                     f"exec {shlex.quote(sys.executable)} {shlex.quote(str(FAKE_CODEX))} \"$@\"\n")
+    # The stand-in goes into the data directory, the only directory a Docker deployment mounts into the Paperclip
+    # container. The agents run it with this test's Python on a host install; in the container that path does
+    # not exist, and the image's python3 runs it.
+    stand_in = shlex.quote(str(shutil.copy(FAKE_CODEX, codex.parent / FAKE_CODEX.name)))
+    python = shlex.quote(sys.executable)
+    codex.write_text(f"#!/bin/sh\nexport FAKE_CODEX_LOG={shlex.quote(str(log))} FAKE_CODEX_MONITOR_SEC={MONITOR_SEC}\n"
+                     f"if [ -x {python} ]; then exec {python} {stand_in} \"$@\"; fi\n"
+                     f"exec python3 {stand_in} \"$@\"\n")
     codex.chmod(0o755)
     state = load_desired(ROOT, data)
     state = dataclasses.replace(
