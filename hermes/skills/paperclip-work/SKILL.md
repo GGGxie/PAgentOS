@@ -1,11 +1,13 @@
 ---
 name: paperclip-work
-description: 交给 Paperclip / Codex 去做、问交出去的任务怎么样了、取消任务时使用：把要执行、追踪或验收的工作（尤其是改代码）交给用户 Paperclip 里的代理，并依据它的记录汇报。
+description: 改代码、修 Bug、交给 Codex/Paperclip、问或取消交出去的任务时用这个，不用 codex 技能：代码在 Paperclip 的项目里，由那里的 Codex Engineer 修改、QA Reviewer 验收，你建任务并依据记录汇报。
 ---
 
 # 通过 Paperclip 委派工作
 
-Paperclip 是用户的工作工具：任务、执行和验收都在那里。你是用户的数字分身，用 Paperclip 的 MCP 工具以用户本人的身份操作它（ADR-0008）。下面写的是工具本身的名字，Hermes 里的完整名字要加上 `mcp__paperclip__`，例如 `mcp__paperclip__paperclip_create_task`；工具不在列表里时，用 `tool_search` 搜 `paperclip`。
+Paperclip 是用户的工作工具：任务、执行和验收都在那里。你是用户的数字分身，用 Paperclip 的 MCP 工具以用户本人的身份操作它（ADR-0008）。
+
+用户说的"Codex"指 Paperclip 里的 Codex Engineer 代理。代码仓库绑定在 Paperclip 的项目上，通常不在你能访问的文件系统里：不要在本机查找仓库、安装或调用 codex 命令，也不要自己改代码。不知道代码细节时，把用户描述的现象写进任务，由 Codex Engineer 去查。下面写的是工具本身的名字，Hermes 里的完整名字要加上 `mcp__paperclip__`，例如 `mcp__paperclip__paperclip_create_task`；工具不在列表里时，用 `tool_search` 搜 `paperclip`。
 
 ## 先确认连接
 
@@ -39,7 +41,7 @@ Paperclip 是用户的工作工具：任务、执行和验收都在那里。你�
    项目的默认分支，通常是 `main`。
    ```
 
-4. 调用 `paperclip_create_task`：`title`、`description`、`projectId`、`assigneeAgentId`（Codex Engineer 的 id），`requestId` 用一个新的 UUID。因为超时等原因重试同一个请求时，沿用同一个 `requestId`。
+4. 调用 `paperclip_create_task`：`title`、`description`、`projectId`、`assigneeAgentId`（Codex Engineer 的 id），`requestId` 是一个新的 UUID，直接写出来，不要为了生成它运行命令。因为超时等原因重试同一个请求时，沿用同一个 `requestId`。建好后核对返回的任务标题是你刚写的：返回的是另一个已有任务时，说明这个 UUID 以前用过，换一个新的 UUID 再建。
 5. 告诉用户：任务编号和链接、验收标准，以及代码不会被自动合并。
 
 ## 汇报

@@ -140,7 +140,7 @@ scripts/docker-setup.sh                         # 不需要 sudo：.venv、数�
 (cd deploy/docker && docker-compose up -d)
 # 运行 docker-setup.sh 最后打印的 docker exec 命令，检查容器里的 Codex 沙箱。
 # compose 已经按方案 A 关闭了容器的 seccomp 过滤；仍然不可用时按 security_opt 注释里的方案 B 处理（取舍见 ADR-0007）
-# 浏览器：把开发机的 3100 端口转发到本地，打开 http://localhost:3100，注册并认领实例
+# 浏览器：把开发机的 3100 端口转发到本地，打开 http://localhost:3100，注册并认领实例（转发打不开时见下面的"浏览器访问"）
 bin/pagentos board-login
 bin/pagentos apply --codex-api-key-file <key 文件>   # 先写好 ~/pagentos-data/pagentos.yaml；选了方案 B 时加 --isolation container
 ```
@@ -185,12 +185,27 @@ bin/hermes mcp test paperclip
 | 技能目录 | 本仓库的 `hermes/skills` 按相同路径只读挂载，`skills.external_dirs` 写的就是这个路径 |
 | 网络 | host 网络：Paperclip 只监听 `127.0.0.1`，MCP 地址是 `http://localhost:3100/mcp/paperclip` |
 | 用户 | `HERMES_UID`/`HERMES_GID` 设为宿主机用户，写出的文件属于宿主机用户 |
-| 命令行 | `bin/hermes <参数>` 等于在容器里运行 `hermes <参数>`；不带参数是对话 |
+| 命令行 | `bin/hermes <参数>` 等于在容器里运行 `hermes <参数>`；不带参数是对话。把 `~/.local/bin/hermes` 换成指向它的链接后，照常敲 `hermes` 即可 |
+| 端口 | gateway 在 `127.0.0.1:8642` 上提供 API 和健康检查；没有 `API_SERVER_KEY` 时 API 请求返回 401，只有 `/health` 不需要认证（2026-12-29 实测） |
 
-- 宿主机上原来装的 hermes 不要再用：两个 Hermes 不能同时使用同一个主目录，旧版本也读不懂升级后的配置。
+- 宿主机上原来装的 hermes 不要再用：两个 Hermes 不能同时使用同一个主目录，旧版本也读不懂升级后的配置。开发机上的做法：`mv ~/.local/bin/hermes ~/.local/bin/hermes.host-<版本>`，再 `ln -s <本仓库>/bin/hermes ~/.local/bin/hermes`。
+- 容器只能看到 Hermes 主目录和技能目录，看不到 `~/pagentos-data` 里的仓库。这是有意的：代码由 Paperclip 里的 Codex Engineer 读写，Hermes 只写任务、读记录。所以 Hermes 写的验收命令没有在代码上试过，可能和仓库的实际状态不符；Codex Engineer 发现验收命令在基线上就过不了时，会把任务设为 `blocked` 并说明原因，告诉 Hermes 怎么改即可（2026-12-29 实测，PER-3）。
 - 第一次启动容器前，`setup.sh` 把主目录打包到 `~/.hermes.bak-<时间>.tar.gz`（权限 600，不含代码目录 `hermes-agent`）。回到宿主机安装：`docker-compose down`，把这个包解回 `~/.hermes`。
 - gateway 由镜像里的 s6 守护，`bin/hermes gateway restart` 只重启 gateway，不重建容器。
 - 升级：改 compose 文件里的版本和 digest，先在临时主目录上验证（`PAGENTOS_DOCKER_NAME`、`PAGENTOS_DATA_DIR`、`PAGENTOS_PORT`、`PAGENTOS_HERMES_HOME` 都换成临时的，在临时克隆里运行 `setup.sh`），再 `docker-compose up -d`。
+
+### 浏览器访问
+
+Paperclip 只监听开发机的 `127.0.0.1:3100`，浏览器要经端口转发访问，而且本地端口必须也是 3100：Paperclip 只接受来自 `http://localhost:3100` 的登录和批准请求。
+
+2026-12-29 实测，Kiro 的端口转发显示已转发 3100，但请求没有到达开发机（开发机上抓包看不到连接）；关掉转发后，Kiro 仍然占着 Mac 的 `127.0.0.1:3100`。这时改用 SSH 隧道，监听 Mac 的 IPv6 回环地址。浏览器访问 `localhost` 时先试 IPv6，能连上就不会再碰 Kiro 占着的 IPv4 端口：
+
+```bash
+# 在 Mac 上运行，窗口保持开着；单引号不能省（zsh 会把方括号当作通配符）
+ssh -N -L '[::1]:3100:127.0.0.1:3100' <用户名>@<开发机>
+```
+
+Kiro 没有占用 3100 时，用普通的 `ssh -N -L 3100:127.0.0.1:3100 <用户名>@<开发机>` 即可。
 
 ## 备份、恢复与迁移
 
@@ -309,6 +324,9 @@ uv run python scripts/it-instance.py stop DIR   # 删除容器和 DIR
 | 代理运行失败：`Agent token did not verify` | Paperclip 进程环境里有指向别处的 `PAPERCLIP_API_URL` | 用 `scripts/paperclip.sh` 启动（会清除这个变量） |
 | `docker-compose up` 报 `port is already allocated` | 开发机上这个端口已被占用（例如另一个 Paperclip 容器） | 停掉占用者，或换端口 |
 | 注册或登录报 `Invalid origin` | 浏览器经端口转发用了其他本地端口 | `PAGENTOS_TRUSTED_ORIGINS=http://localhost:<本地端口> scripts/docker-setup.sh`，再 `docker-compose up -d` |
+| IDE 显示 3100 已转发，浏览器打不开 `http://localhost:3100`，Paperclip 的日志里也没有请求 | IDE 的端口转发没有把连接送到开发机 | 改用 SSH 隧道，见"浏览器访问" |
+| Hermes 对话报 HTTP 503 "暂无可用渠道" | Hermes 的模型网关已经不提供配置的模型（2026-12-29：`Claude Opus 4.6` 不在网关的模型列表里） | 用 `hermes model` 换一个网关上有的模型 |
+| 说"交给 Codex"时，Hermes 用了内置的 codex 技能，在本机找仓库或装 codex | Hermes 自带的 `codex` 技能和 `paperclip-work` 都匹配这句话 | 本仓库的技能描述已经写明"不用 codex 技能"；仍然误选时，`hermes skills` 里禁用 `codex` |
 | 容器反复重启，日志里有 `EACCES: permission denied, symlink 'libcrypto.so.1.1'` | 容器没有经过 `pagentos-entrypoint.sh`（compose 文件被改过，或者自己用 `docker run` 启动） | 用仓库里的 `deploy/docker/docker-compose.yml` 重建容器 |
 | apply 报 `not under <数据目录>`（Docker 部署） | 仓库路径不在数据目录中 | 把仓库 clone 到数据目录 |
 | Codex 运行退出码 101，输出里有 bubblewrap 的错误 | 容器里不能创建 user namespace，Codex 的沙箱启动不了 | 确认容器是用仓库里的 compose 文件创建的（含 `seccomp=unconfined`，`docker inspect -f '{{.HostConfig.SecurityOpt}}' <容器>`）；内核不允许非特权 user namespace 时改用 ADR-0007 的方案 B |

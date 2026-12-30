@@ -4,7 +4,8 @@
 #   bin/hermes                       # 对话
 # 容器名来自 scripts/docker-setup.sh 写出的 deploy/hermes/.env。用户不在 docker 组里时用 sudo 执行 docker。
 set -eu
-ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+# 可以通过链接调用（例如 ~/.local/bin/hermes -> 本文件）：按链接指向的位置找仓库
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P)"
 ENV_FILE="$ROOT/deploy/hermes/.env"
 [ -f "$ENV_FILE" ] || { echo "bin/hermes: $ENV_FILE not found; run scripts/docker-setup.sh first" >&2; exit 1; }
 CONTAINER="$(sed -n 's/^PAGENTOS_HERMES_CONTAINER=//p' "$ENV_FILE" | tail -n 1)"
