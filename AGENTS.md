@@ -14,7 +14,7 @@
 - `scripts/`：`setup.sh`（一键部署）、`paperclip.sh`（宿主机安装的 Paperclip）、`paperclip-db.mjs`（数据库备份、恢复、演练）、`docker-setup.sh`、`install-node.sh`、`fetch-codex.py`、`make-sample-repo.sh`、`it-instance.py`（开发机上集成测试用的临时 Paperclip）
 - `tests/`：单元测试；`tests/paperclip_fake.py` 是 Paperclip API 的内存替身；`tests/test_live_apply.py`、`tests/test_live_flow.py` 是对真实 Paperclip 的集成测试
 - `evals/fixtures/sample-app/`：MVP 测试仓库源码（包含故意保留的 Bug，不要修复）
-- `deploy/docker/`：开发机的 Docker Compose 部署（`scripts/docker-setup.sh` 生成 `.env` 和 `paperclip.env`，不要提交；`pagentos-entrypoint.sh` 是容器的入口，先补上内嵌 PostgreSQL 的库链接）；`deploy/paperclip/`：宿主机安装的固定版本 Paperclip
+- `deploy/docker/`：开发机的 Docker Compose 部署（`scripts/docker-setup.sh` 生成 `.env` 和 `paperclip.env`，不要提交；`pagentos-entrypoint.sh` 是容器的入口，先补上内嵌 PostgreSQL 的库链接）；`deploy/hermes/`：开发机上在容器里运行的 Hermes（`.env` 也由 `docker-setup.sh` 生成），命令行是 `bin/hermes`；`deploy/paperclip/`：宿主机安装的固定版本 Paperclip
 - `docs/`：规格、架构、安全、部署、ADR
 - `tasks/plan.md`：实施计划、依赖、风险与 Issue 索引（不记录任务状态）
 - `pagentos.code-workspace`：多根工作区，同时打开本仓库和 `../upstream/` 下的上游只读源码（见"上游源码"）

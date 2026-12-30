@@ -85,3 +85,17 @@ bubblewrap 要创建 user namespace。Docker 默认的 seccomp 配置会拒绝�
 - 认领管理员、board-login、apply 都完成；再次运行时各步跳过，apply 只重试 harness 检查（没有模型访问）。对这个部署运行集成测试，3 个通过。
 - 用户已在 docker 组里，docker 命令不再需要 sudo。`setup.sh` 和 `docker-setup.sh` 改为只在当前用户用不了 docker 时才用 sudo；上面"已知限制"里"docker 需要 sudo"的一条在这台机器上不再成立。
 - 最新版 Hermes（v1.1.2）装不进开发机：Pillow 13 和 pillow-heif 1.9 的 Linux 预编译包要求 glibc 2.28（[#37](https://github.com/GGGxie/PAgentOS/issues/37)）。
+
+## 更新（2026-12-29）：Hermes 也在容器里运行
+
+开发机装不了最新版 Hermes（v1.1.2 只支持 Python 3.14，Pillow 13、pillow-heif 1.9 的 Linux 预编译包要求 glibc 2.28），本机的 v0.14.0 没有 MCP 设备码登录，连不了 Assistant MCP（[#37](https://github.com/GGGxie/PAgentOS/issues/37)）。用户决定用 Hermes 的官方镜像（`nousresearch/hermes-agent`）在容器里运行（[#52](https://github.com/GGGxie/PAgentOS/issues/52)）：
+
+- `deploy/hermes/docker-compose.yml`：镜像按版本和 digest 固定；host 网络，因为 Paperclip 只监听宿主机的 `127.0.0.1`，MCP 地址绑定在 `http://localhost:<端口>`；`HERMES_UID`/`HERMES_GID` 设为宿主机用户；Hermes 主目录挂到 `/opt/data`，本仓库的 `hermes/skills` 按相同路径只读挂载；gateway 由镜像里的 s6 守护。
+- `bin/hermes` 在容器里运行 hermes 命令；`bin/pagentos hermes-config` 仍在宿主机上修改主目录里的 `config.yaml`。
+- 和 Paperclip 分开两个 compose 项目：Hermes 是数字分身，`--skip-hermes`、Mac 上的宿主机 Hermes 都不需要这个容器；docker-compose 1.18 也没有 profiles。
+
+不选的做法：Hermes 留在 Mac 上、把 Paperclip 的端口转发过去（违背"所有组件在同一台机器上"的决定，转发没有实测）；在开发机上装齐编译依赖（要 sudo yum，CentOS 7 的官方源里没有 libheif）。
+
+验证（开发机，临时克隆、临时主目录、临时 Paperclip）：`setup.sh` 启动容器，设备码登录后 `✓ Authenticated — 37 tool(s) available`，`hermes mcp test` 发现 37 个工具（排除 8 个需要 `paperclip:configure` 的），`paperclip-work` 技能从外部目录加载；用 Hermes 存下的令牌调用 `paperclip_connection` 得到公司和 `paperclip:read paperclip:write offline_access` 权限；`hermes gateway restart` 只重启 gateway；再次运行 `setup.sh` 时各步跳过。
+
+已知限制：容器用 host 网络，Hermes 能访问宿主机上所有监听回环地址的服务，和宿主机安装相同；容器里只能看到 Hermes 主目录和技能目录，比宿主机安装看得少。

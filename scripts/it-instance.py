@@ -15,7 +15,9 @@ first admin, approve a board API key (https://github.com/GGGxie/PAgentOS/issues/
 - DIR/work: mounted into the container at the same path. The tests' temporary directories go here
   (pytest --basetemp DIR/work/pytest), so the repositories, worktrees and codex stand-ins they hand to
   Paperclip are valid inside the container too;
-- DIR/it.env (mode 600): PAGENTOS_IT, PAGENTOS_IT_URL and PAGENTOS_IT_BOARD_KEY for pytest.
+- DIR/it.env (mode 600): PAGENTOS_IT, PAGENTOS_IT_URL and PAGENTOS_IT_BOARD_KEY for pytest;
+- DIR/admin.json (mode 600): email and password of the instance admin, for steps that need a browser session,
+  such as approving an Assistant MCP connection (Hermes' device login).
 
 The port is published on 127.0.0.1 only. The image is the one deploy/docker/docker-compose.yml pins. Nothing
 outside DIR and the container is written: not ~/pagentos-data, ~/.hermes, .runtime/ or deploy/docker/.env.
@@ -111,8 +113,9 @@ def wait_for_health(url: str, container: str) -> dict[str, Any]:
     raise Failure(f"Paperclip was not ready at {url} within {HEALTH_TIMEOUT_SEC}s")
 
 
-def board_key(url: str) -> str:
-    """Sign up, claim the instance as first admin, and approve a board API key, as the browser would."""
+def board_key(url: str) -> tuple[str, dict[str, str]]:
+    """Sign up, claim the instance as first admin, and approve a board API key, as the browser would.
+    Returns the key and the admin's sign-in (email, password)."""
     # Same-origin requests: Better Auth and Paperclip's board mutation guard check the Origin header.
     with httpx.Client(base_url=url, headers={"Origin": url, "Accept": "application/json"}, timeout=30) as browser:
         user = {"name": "PAgentOS integration test", "email": f"it-{secrets.token_hex(4)}@example.invalid",
@@ -132,7 +135,7 @@ def board_key(url: str) -> str:
     me = check(httpx.get(f"{url}/api/cli-auth/me", headers={"Authorization": f"Bearer {key}"}, timeout=30), "check the key")
     if not (me.get("isInstanceAdmin") and me.get("source") == "board_key"):
         raise Failure(f"the approved key is not an instance admin's board key: {me}")
-    return key
+    return key, {"email": user["email"], "password": user["password"]}
 
 
 def start(port: int | None, image: str | None) -> dict[str, Any]:
@@ -172,14 +175,16 @@ def start(port: int | None, image: str | None) -> dict[str, Any]:
         if health.get("deploymentMode") != "authenticated" or health.get("bootstrapStatus") != "bootstrap_pending":
             raise Failure(f"unexpected health of the new instance: {health}")
         progress("signing up, claiming the instance and approving a board API key")
-        key = board_key(url)
+        key, admin = board_key(url)
     except Failure as exc:
         raise Failure(f"{exc}. Logs: docker logs {container}. Clean up: {stop_hint}") from None
     write_private(base / "it.env", f"PAGENTOS_IT=1\nPAGENTOS_IT_URL={url}\nPAGENTOS_IT_BOARD_KEY={key}\n")
+    write_private(base / "admin.json", json.dumps(admin) + "\n")
     basetemp = work / "pytest"
     return {
         "ok": True, "dir": str(base), "container": container, "image": image, "url": url,
-        "commit": health.get("commit") or "unavailable", "env_file": str(base / "it.env"), "basetemp": str(basetemp),
+        "commit": health.get("commit") or "unavailable", "env_file": str(base / "it.env"),
+        "admin_file": str(base / "admin.json"), "basetemp": str(basetemp),
         "next_steps": [f"set -a; . {base / 'it.env'}; set +a",
                        f"uv run pytest -q -m integration --basetemp {basetemp}",
                        stop_hint],

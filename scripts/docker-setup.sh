@@ -7,7 +7,8 @@
 # 1. uv sync：宿主机上 bin/pagentos 用的 .venv
 # 2. 数据目录（默认 ~/pagentos-data，权限 700）：codex-<版本>/ 与链接 bin/codex（Paperclip 锁定的版本，按 lockfile
 #    校验 sha512，含沙箱用的 bubblewrap）、repos/sample-app（测试仓库）、worktrees/
-# 3. deploy/docker/.env：Compose 变量（路径、uid/gid、端口，不含密钥），每次运行都重新生成
+# 3. deploy/docker/.env：Compose 变量（路径、uid/gid、端口，不含密钥），每次运行都重新生成；
+#    deploy/hermes/.env：在容器里运行的 Hermes 的变量（容器名、uid/gid、Hermes 主目录、技能目录）
 # 4. deploy/docker/paperclip.env：Paperclip 的签名密钥（权限 600），只在不存在时生成。不要更换：
 #    更换 BETTER_AUTH_SECRET 会让所有登录失效
 #
@@ -17,6 +18,7 @@
 #   PAGENTOS_TRUSTED_ORIGINS   浏览器经端口转发用其他本地端口访问时的地址，逗号分隔，例如 http://localhost:3101
 #   PAGENTOS_DOCKER_NAME       容器、数据卷和 Compose 项目名里的名字，默认是用户名。同一个用户在这台机器上再起一套
 #                              （例如在临时克隆里验证部署）时换一个，否则会用上正式部署的容器和数据卷
+#   PAGENTOS_HERMES_HOME       deploy/hermes 的 Hermes 主目录，默认 $HERMES_HOME 或 ~/.hermes
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -92,6 +94,28 @@ PAGENTOS_DATA_DIR=$DATA
 EOF
 mv "$tmp" "$COMPOSE_ENV"
 echo "wrote $COMPOSE_ENV"
+
+# 3b. deploy/hermes/.env：在容器里运行的 Hermes（#52）。主目录默认 ~/.hermes（HERMES_HOME 有值时用它），
+#     技能目录是本仓库的 hermes/skills，两者都挂进容器
+HERMES_ENV="$ROOT/deploy/hermes/.env"
+HERMES_DIR="${PAGENTOS_HERMES_HOME:-}"
+[ -n "$HERMES_DIR" ] || { [ ! -f "$HERMES_ENV" ] || HERMES_DIR="$(sed -n 's/^PAGENTOS_HERMES_HOME=//p' "$HERMES_ENV" | tail -n 1)"; }
+HERMES_DIR="$(readlink -m "${HERMES_DIR:-${HERMES_HOME:-$HOME/.hermes}}")"
+safe_path "PAGENTOS_HERMES_HOME" "$HERMES_DIR"
+safe_path "the checkout" "$ROOT"
+tmp="$(mktemp --suffix=.env "$ROOT/deploy/hermes/.compose-XXXXXX")"
+cat >"$tmp" <<EOF
+# Written by scripts/docker-setup.sh on every run; change values through its variables (see the script header).
+# Docker Compose variables of deploy/hermes, no secrets.
+COMPOSE_PROJECT_NAME=pagentos_hermes_$NAME
+PAGENTOS_HERMES_CONTAINER=pagentos-hermes-$NAME
+PAGENTOS_UID=$(id -u)
+PAGENTOS_GID=$(id -g)
+PAGENTOS_HERMES_HOME=$HERMES_DIR
+PAGENTOS_HERMES_SKILLS=$ROOT/hermes/skills
+EOF
+mv "$tmp" "$HERMES_ENV"
+echo "wrote $HERMES_ENV"
 
 # 4. Paperclip 的签名密钥：只生成一次
 if [ ! -f "$SECRETS" ]; then

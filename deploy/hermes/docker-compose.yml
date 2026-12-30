@@ -1,0 +1,32 @@
+# Hermes（用户的数字分身）在 Linux 开发机上的容器部署：官方镜像（#52，https://github.com/GGGxie/PAgentOS/issues/52）。
+# 开发机的 glibc 2.17 装不了最新版 Hermes（它的依赖只有 glibc 2.28 起的预编译包），官方镜像自带运行环境。
+#
+# 先运行 scripts/docker-setup.sh，它写出本目录的 .env（容器名、uid/gid、两个挂载的路径，不含密钥）。
+# 然后在本目录下执行（用户不在 docker 组里时前面加 sudo）：
+#   docker-compose up -d        启动（gateway 常驻，由镜像里的 s6 守护）；改了本文件或 .env 后也用它重建容器
+#   docker-compose logs -f      查看日志
+#   docker-compose down         删除容器；数据在宿主机的 Hermes 主目录里，不受影响
+# Hermes 的命令行用仓库里的 bin/hermes（在这个容器里运行 hermes）。
+#
+# - Hermes 主目录（默认 ~/.hermes）挂到容器的 /opt/data：配置、.env、会话、记忆、技能、MCP 令牌都在这里，镜像本身
+#   不保存数据。不要让宿主机上的 hermes 和这个容器同时使用同一个主目录（Hermes 文档：两个 gateway 不能共用数据目录）
+# - host 网络：Paperclip 只监听宿主机的 127.0.0.1，Assistant MCP 的地址是 http://localhost:<端口>/mcp/paperclip
+# - 本仓库的 hermes/skills 按相同路径只读挂载：bin/pagentos hermes-config 把这个路径写进 skills.external_dirs
+# - 镜像按 digest 固定（v1.1.2）。升级时改这里的版本和 digest，先在临时主目录上验证（docs/deployment.md）
+#
+# 本机的 docker-compose 是 1.18，只认 2.x/3.x 文件格式。
+version: "2.3"
+services:
+  hermes:
+    image: nousresearch/hermes-agent:v1.1.2@sha256:9f8dd7b15c93167a77a9fc0b72eca822d1ff35c322f5cdd0381c3bb18ca3d312
+    container_name: ${PAGENTOS_HERMES_CONTAINER}
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      # 镜像在启动时把容器里的 hermes 用户改成宿主机用户，写出的文件属于宿主机用户（不要用 --user）
+      HERMES_UID: "${PAGENTOS_UID}"
+      HERMES_GID: "${PAGENTOS_GID}"
+    volumes:
+      - "${PAGENTOS_HERMES_HOME}:/opt/data"
+      - "${PAGENTOS_HERMES_SKILLS}:${PAGENTOS_HERMES_SKILLS}:ro"
+    command: ["gateway", "run"]

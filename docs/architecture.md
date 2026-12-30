@@ -116,7 +116,7 @@ sequenceDiagram
 单台机器，所有机器都是 authenticated 模式，状态在数据目录（默认 `~/pagentos-data`）：
 
 - Mac：宿主机安装（`scripts/paperclip.sh`），Paperclip 实例在数据目录的 `paperclip/`，只监听 `127.0.0.1`。
-- Linux 开发机：Docker Compose（[ADR-0007](adr/0007-container-deployment.md)），Paperclip 在官方镜像里，数据库等在 Docker 数据卷；仓库、worktree 和 codex 在数据目录，按相同路径挂进容器。
+- Linux 开发机：Docker Compose（[ADR-0007](adr/0007-container-deployment.md)），Paperclip 在官方镜像里，数据库等在 Docker 数据卷；仓库、worktree 和 codex 在数据目录，按相同路径挂进容器。Hermes 也用官方镜像在容器里运行（`deploy/hermes`，host 网络，`~/.hermes` 挂进容器），命令行是 `bin/hermes`（[#52](https://github.com/GGGxie/PAgentOS/issues/52)）。
 
 | 路径（宿主机安装） | 内容 |
 |---|---|

@@ -13,7 +13,7 @@
 | git | 2.28+ | Linux 上要排在 `/usr/bin/git` 之前 |
 | uv | 0.9+ | `bin/pagentos` 的 Python 环境（Python 3.11，由 uv 管理） |
 | Docker、docker-compose | 20.10、1.18+ | 只用于 Docker 部署。用户不在 docker 组里时，docker 命令要用 sudo |
-| Hermes | 最新版（实测 v0.23.5） | 需要 MCP 的 OAuth 设备码登录（`hermes mcp login --flow`）。`setup.sh` 会询问是否安装或升级。开发机（glibc 2.17）装不了最新版，见下面"开发机" |
+| Hermes | 最新版（实测 v0.23.5、v1.1.2） | 需要 MCP 的 OAuth 设备码登录（`hermes mcp login --flow`）。Mac 上 `setup.sh` 会询问是否安装或升级；开发机（glibc 2.17）装不了最新版，用官方镜像在容器里运行，见下面"开发机" |
 | 网络 | nodejs.org、registry.npmjs.org、PyPI；Docker 部署还要 ghcr.io | 只在安装时需要 |
 
 Codex 不需要单独安装：使用 Paperclip 依赖中固定的 0.160.0，链接为 `<数据目录>/bin/codex`。
@@ -34,14 +34,15 @@ scripts/setup.sh [--yes] [--skip-hermes] [--restore BACKUP] [--codex-api-key-fil
 4. `bin/pagentos board-login`：打印一个链接，在已登录的浏览器里批准。保存的 key 还有效时跳过。
 5. `bin/pagentos apply`。
 6. 配置 Hermes（`--skip-hermes` 时跳过）。
-   - Hermes 没有安装或版本太旧时，询问是否安装或执行 `hermes update`。
+   - Mac：Hermes 没有安装或版本太旧时，询问是否安装或执行 `hermes update`。
+   - Linux：Hermes 的容器（`deploy/hermes`）没有运行时，询问后先把 Hermes 主目录打包备份（不含宿主机安装的代码目录 `hermes-agent`），再启动容器。之后的命令都通过 `bin/hermes` 在容器里运行，连接配置或登录变了时自动重启容器里的 gateway。
    - 询问后，把连接配置合并进 `~/.hermes/config.yaml`，原文件保留为 `config.yaml.bak-<时间>`。
    - 执行 `hermes mcp login paperclip --flow device`，在浏览器里打开它打印的地址，输入显示的代码，选公司并批准（Hermes 等 5 分钟）。
 7. 自检：`bin/pagentos info`、`hermes mcp test paperclip`。
 
 `--yes` 跳过询问，浏览器里的三次确认仍要人来做。端口不是 3100 时，宿主机安装在运行前设置 `PORT=<端口>`，Docker 部署设置 `PAGENTOS_PORT=<端口>`。
 
-Hermes gateway（飞书）正在运行时，合并配置后执行 `hermes gateway restart`，它才会加载 Paperclip 的工具和技能。
+Hermes gateway（飞书）正在运行时，合并配置后执行 `hermes gateway restart`，它才会加载 Paperclip 的工具和技能（开发机的容器里由 `setup.sh` 自动重启）。
 
 ### 模型网关
 
@@ -125,7 +126,7 @@ hermes mcp login paperclip --flow device               # 令牌绑定在原来�
 
 ## 开发机（Docker Compose）
 
-Paperclip 运行在官方镜像里；`bin/pagentos` 和 Hermes 在宿主机上运行。数据目录按相同路径挂进容器，容器看不到宿主机主目录，本仓库里只看得到只读的入口脚本 `deploy/docker/pagentos-entrypoint.sh`。设计与取舍见 [ADR-0007](adr/0007-container-deployment.md)。下面的 docker 命令在用户不在 docker 组里时要加 sudo（`setup.sh` 会自己判断）。
+Paperclip 运行在官方镜像里，Hermes 也运行在它自己的官方镜像里（见下面"Hermes 的容器"）；`bin/pagentos` 在宿主机上运行。Paperclip 的数据目录按相同路径挂进容器，容器看不到宿主机主目录，本仓库里只看得到只读的入口脚本 `deploy/docker/pagentos-entrypoint.sh`。设计与取舍见 [ADR-0007](adr/0007-container-deployment.md)。下面的 docker 命令在用户不在 docker 组里时要加 sudo（`setup.sh` 会自己判断）。
 
 ```bash
 git clone https://github.com/GGGxie/PAgentOS.git ~/PAgentOS && cd ~/PAgentOS
@@ -156,12 +157,40 @@ bin/pagentos apply --codex-api-key-file <key 文件>   # 先写好 ~/pagentos-da
 - 入口脚本：compose 让容器先运行 `pagentos-entrypoint.sh`，再运行镜像自己的入口和命令。镜像的 `/app/node_modules` 属于 uid 1000，`USER_UID` 设为宿主机用户时，服务器创建内嵌 PostgreSQL 的库链接失败（`EACCES`），启动不了；这个脚本以 root 先建好链接。升级镜像时核对 compose 里的 `command` 与新镜像的 `ENTRYPOINT` + `CMD` 相同（[#34](https://github.com/GGGxie/PAgentOS/issues/34)）。
 - Codex 沙箱：Docker 默认的 seccomp 配置不允许 bubblewrap 创建 namespace（开发机上实测）。compose 按 ADR-0007 的方案 A（2026-12-29 用户选定）设置 `security_opt: seccomp=unconfined`，开发机上 `setup.sh` 的检查通过。代价是容器里的进程不再受 seccomp 过滤，见 [security.md](security.md) 已知缺口 7。
 - 在同一台机器上再起一套（例如在临时克隆里验证部署）：运行 `docker-setup.sh` 或 `setup.sh` 时设置 `PAGENTOS_DOCKER_NAME=<另一个名字>`，同时换 `PAGENTOS_DATA_DIR` 和 `PAGENTOS_PORT`。容器、数据卷和 Compose 项目名默认都带用户名，不换名字会用上正式部署的容器和数据卷。
-- Hermes 要和 Paperclip 在同一台机器上，或者把端口按相同的端口号转发到 Hermes 所在的机器：MCP 的地址绑定在 `http://localhost:<端口>` 上（这种转发没有实测）。开发机上装不了最新版 Hermes（2026-12-29，v1.1.2）：它的 lockfile 只支持 Python 3.14，Pillow 13 和 pillow-heif 1.9 的 Linux 预编译包要求 glibc 2.28，CentOS 7 是 2.17，`uv sync` 只能从源码编译，缺少头文件而失败（[#37](https://github.com/GGGxie/PAgentOS/issues/37)）。
+- Hermes 要和 Paperclip 在同一台机器上，或者把端口按相同的端口号转发到 Hermes 所在的机器：MCP 的地址绑定在 `http://localhost:<端口>` 上（这种转发没有实测）。
 - 仓库放在数据目录下：`git clone <地址> ~/pagentos-data/repos/<名称>`，再写进 `pagentos.yaml`。
 - board key 30 天过期；命令报 key 被拒绝时，重新运行 `bin/pagentos board-login`。
 - 备份：`bin/pagentos backup` 暂不支持 Docker 部署（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。Paperclip 每小时在数据卷里自动备份到 `/paperclip/instances/default/data/backups`，可以用 `docker cp pagentos-paperclip-<用户名>:/paperclip/instances/default/data/backups <目录>` 复制出来。
 - 停止与升级：`docker-compose stop` 停止；`docker-compose down` 删除容器，数据卷保留（不要加 `-v`）。升级时同时修改 compose 文件中的镜像版本和 `deploy/paperclip/package.json`（含 lockfile），先复制一份备份，再运行 `scripts/docker-setup.sh`（安装新 lockfile 对应的 Codex）和 `docker-compose up -d`。
 - 完全移除：`docker-compose down` 后，确认数据不再需要，再删除数据卷（`docker volume rm pagentos-paperclip-<用户名>-data`，会删除全部任务记录）和数据目录。
+
+### Hermes 的容器
+
+开发机装不了最新版 Hermes：v1.1.2 的 lockfile 只支持 Python 3.14，Pillow 13 和 pillow-heif 1.9 的 Linux 预编译包要求 glibc 2.28，CentOS 7 是 2.17，`uv sync` 改为从源码编译并失败。所以 Hermes 用官方镜像 `nousresearch/hermes-agent` 在容器里运行（[#52](https://github.com/GGGxie/PAgentOS/issues/52)）。`setup.sh` 第 6 步会启动它；分步执行：
+
+```bash
+scripts/docker-setup.sh                                  # 同时写出 deploy/hermes/.env
+mkdir -p ~/.hermes && chmod 700 ~/.hermes                # 不存在时 docker 会以 root 创建
+(cd deploy/hermes && docker-compose up -d)
+bin/pagentos hermes-config                               # 在宿主机上改 ~/.hermes/config.yaml
+bin/hermes mcp login paperclip --flow device             # 在浏览器里批准
+bin/hermes gateway restart                               # 让常驻的 gateway 加载 Paperclip 的工具
+bin/hermes mcp test paperclip
+```
+
+| 项 | 内容 |
+|---|---|
+| 镜像 | `deploy/hermes/docker-compose.yml` 按版本和 digest 固定（v1.1.2） |
+| Hermes 主目录 | 宿主机的 `~/.hermes`（`PAGENTOS_HERMES_HOME` 可以换）挂到容器的 `/opt/data`：配置、`.env`、会话、记忆、技能、MCP 令牌。容器启动时把里面的文件升级到镜像的版本，同步内置技能，安装默认插件 |
+| 技能目录 | 本仓库的 `hermes/skills` 按相同路径只读挂载，`skills.external_dirs` 写的就是这个路径 |
+| 网络 | host 网络：Paperclip 只监听 `127.0.0.1`，MCP 地址是 `http://localhost:3100/mcp/paperclip` |
+| 用户 | `HERMES_UID`/`HERMES_GID` 设为宿主机用户，写出的文件属于宿主机用户 |
+| 命令行 | `bin/hermes <参数>` 等于在容器里运行 `hermes <参数>`；不带参数是对话 |
+
+- 宿主机上原来装的 hermes 不要再用：两个 Hermes 不能同时使用同一个主目录，旧版本也读不懂升级后的配置。
+- 第一次启动容器前，`setup.sh` 把主目录打包到 `~/.hermes.bak-<时间>.tar.gz`（权限 600，不含代码目录 `hermes-agent`）。回到宿主机安装：`docker-compose down`，把这个包解回 `~/.hermes`。
+- gateway 由镜像里的 s6 守护，`bin/hermes gateway restart` 只重启 gateway，不重建容器。
+- 升级：改 compose 文件里的版本和 digest，先在临时主目录上验证（`PAGENTOS_DOCKER_NAME`、`PAGENTOS_DATA_DIR`、`PAGENTOS_PORT`、`PAGENTOS_HERMES_HOME` 都换成临时的，在临时克隆里运行 `setup.sh`），再 `docker-compose up -d`。
 
 ## 备份、恢复与迁移
 
@@ -243,6 +272,7 @@ uv run python scripts/it-instance.py stop DIR   # 删除容器和 DIR
 - 和 `deploy/docker` 一样是 authenticated 模式（这台机器多人共用），镜像也是 compose 文件里固定的那个。浏览器里的三步（注册、认领管理员、批准 board key）由脚本用同样的 API 请求完成，board key 写在 `DIR/it.env`（权限 600）。
 - `DIR` 是新建的临时目录（权限 700）。实例数据在 `DIR/instance`（容器里的 `/paperclip`）；`DIR/work` 按相同路径挂进容器，`--basetemp` 要放在它下面，测试交给 Paperclip 的仓库、worktree 和 codex 替身在容器里才看得到。
 - 端口只发布在 `127.0.0.1`；签名密钥用 `--env-file` 传入，不出现在进程列表里。除了 `DIR` 和这个容器，不写别的地方（不碰 `~/pagentos-data`、`~/.hermes`、`.runtime/`、`deploy/docker/.env`）。
+- `DIR/admin.json`（权限 600）里是管理员的邮箱和密码，用于需要浏览器会话的步骤，例如批准 Hermes 的 MCP 设备码登录（`POST /api/mcp/device/consent`，带 `Origin: http://localhost:<端口>`）。
 - 和 compose 一样，容器先运行 `deploy/docker/pagentos-entrypoint.sh`（只读挂载），再运行镜像自己的入口和命令。原因见上面"开发机（Docker Compose）"的"入口脚本"。
 - 中途失败时容器和目录会保留，错误信息里有 `docker logs` 和 `stop` 的命令。找遗留的容器：`docker ps -a --filter label=pagentos.it.dir`。
 
@@ -250,7 +280,7 @@ uv run python scripts/it-instance.py stop DIR   # 删除容器和 DIR
 
 - 停止：`scripts/paperclip.sh stop`。重启后 Paperclip 自动恢复运行状态，已完成的任务不会重跑。
 - 升级 Paperclip：修改 `deploy/paperclip/package.json` 的版本（Docker 部署同时改镜像版本）。在 `deploy/paperclip` 里用项目的 Node（`PATH="$PWD/../../.runtime/toolchain/node/bin:$PATH"`）运行 `npm install` 生成新的 lockfile，再运行 `npm ci --dry-run` 确认 lockfile 与 package.json 一致：新机器上的 `scripts/paperclip.sh install` 用 `npm ci`，不一致时安装失败；`--dry-run` 不删除已有的 `node_modules`。然后在临时实例上跑集成测试，再提交。升级前先 `bin/pagentos backup`。2026.12 起的版本还不能这样升级：`npm ci` 在 macOS 上校验这些版本的 lockfile 时报 `Missing` / `Invalid`（2026.1214.0、2026.1221.0 实测），评估记录见 [#44](https://github.com/GGGxie/PAgentOS/issues/44)。
-- 升级 Hermes：`hermes update`，之后运行 `hermes mcp test paperclip`。
+- 升级 Hermes：`hermes update`，之后运行 `hermes mcp test paperclip`。开发机上改 `deploy/hermes/docker-compose.yml` 的镜像，见"Hermes 的容器"。
 - 回滚本仓库的配置：`git checkout <旧版本>` 后运行 `bin/pagentos apply`。
 - 完全移除（宿主机安装）：
   - 停止 Paperclip 后，删除数据目录、`.runtime/` 和 `deploy/paperclip/node_modules`。

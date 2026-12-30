@@ -182,21 +182,49 @@ if [ "$SKIP_HERMES" = 1 ]; then
   step "6. Hermes: skipped (--skip-hermes)"
 else
   step "6. Hermes"
-  HERMES_DIR="${HERMES_HOME:-$HOME/.hermes}"
-  hermes_bin() { command -v hermes 2>/dev/null || { [ -x "$HOME/.local/bin/hermes" ] && echo "$HOME/.local/bin/hermes"; } || true; }
   # Assistant MCP 需要 Hermes 的 MCP OAuth 设备码登录（v0.23.5 实测）
   hermes_ready() { local h; h="$(hermes_bin)"; [ -n "$h" ] && "$h" mcp login --help 2>/dev/null | grep -q -- '--flow'; }
-  if ! hermes_ready; then
-    if [ -n "$(hermes_bin)" ]; then
-      note "$("$(hermes_bin)" --version 2>/dev/null | head -n 1) has no MCP device login (hermes mcp login --flow)"
-      if confirm "Update Hermes to the latest version (hermes update)?"; then "$(hermes_bin)" update; fi
-    else
-      note "Hermes is not installed"
-      if confirm "Install it ($HERMES_INSTALL)?"; then bash -c "$HERMES_INSTALL"; fi
+  if [ -n "${CONTAINER:-}" ]; then
+    # Docker 部署（Linux 开发机）：Hermes 也在容器里运行（deploy/hermes，#52）。这台机器的 glibc 装不了最新版 Hermes
+    HERMES_ENV="$ROOT/deploy/hermes/.env"
+    HERMES_DIR="$(sed -n 's/^PAGENTOS_HERMES_HOME=//p' "$HERMES_ENV")"
+    HERMES_CONTAINER="$(sed -n 's/^PAGENTOS_HERMES_CONTAINER=//p' "$HERMES_ENV")"
+    hermes_bin() { echo "$ROOT/bin/hermes"; }
+    hermes_running() { [ "$(as_docker_user docker inspect -f '{{.State.Running}}' "$HERMES_CONTAINER" 2>/dev/null)" = true ]; }
+    if ! hermes_running; then
+      note "Hermes runs in a container on this machine (deploy/hermes, the official image)"
+      if pgrep -u "$(id -u)" -f 'hermes.* gateway' >/dev/null 2>&1; then
+        die "a Hermes gateway runs on this host, and the container would use the same $HERMES_DIR: stop it (hermes gateway stop), then run scripts/setup.sh again"
+      fi
+      if confirm "Start Hermes in the container with $HERMES_DIR as its home? The container upgrades the files there to its Hermes version; a copy is kept first"; then
+        if [ -d "$HERMES_DIR" ] && [ -n "$(ls -A "$HERMES_DIR")" ]; then
+          COPY="$HERMES_DIR.bak-$(date +%Y%m%d-%H%M%S).tar.gz"
+          # 不含宿主机安装的代码目录 hermes-agent（可以重装）；里面有密钥，只给本用户读
+          (umask 077 && tar -C "$HERMES_DIR" --exclude=./hermes-agent -czf "$COPY" .)
+          note "kept a copy of $HERMES_DIR in $COPY (without the hermes-agent code checkout)"
+        fi
+        # 目录不存在时 docker 会以 root 创建它
+        mkdir -p "$HERMES_DIR" && chmod 700 "$HERMES_DIR"
+        (cd "$ROOT/deploy/hermes" && as_docker_user docker-compose up -d)
+        for _ in $(seq 1 60); do hermes_ready && break; sleep 3; done
+        note "From now on use $ROOT/bin/hermes (it runs hermes in the container), not a hermes installed on this host"
+      fi
+    fi
+  else
+    HERMES_DIR="${HERMES_HOME:-$HOME/.hermes}"
+    hermes_bin() { command -v hermes 2>/dev/null || { [ -x "$HOME/.local/bin/hermes" ] && echo "$HOME/.local/bin/hermes"; } || true; }
+    if ! hermes_ready; then
+      if [ -n "$(hermes_bin)" ]; then
+        note "$("$(hermes_bin)" --version 2>/dev/null | head -n 1) has no MCP device login (hermes mcp login --flow)"
+        if confirm "Update Hermes to the latest version (hermes update)?"; then "$(hermes_bin)" update; fi
+      else
+        note "Hermes is not installed"
+        if confirm "Install it ($HERMES_INSTALL)?"; then bash -c "$HERMES_INSTALL"; fi
+      fi
     fi
   fi
   if ! hermes_ready; then
-    note "Hermes is missing or too old: the Hermes steps are skipped. Install or update it, then run scripts/setup.sh again."
+    note "Hermes is not running, missing or too old: the Hermes steps are skipped. Start, install or update it, then run scripts/setup.sh again."
   else
     H="$(hermes_bin)"
     # 每次带 --restore 都询问：上一次运行可能在恢复之后、导入之前就停了
@@ -205,11 +233,13 @@ else
       "$H" import "$RESTORE/hermes-backup.zip"
     fi
     # || true：hermes-config 失败时退出码非 0，set -e 会在这里直接退出，下面的 die 就打印不出原因
-    CHANGED="$("$PAGENTOS" hermes-config --url "$URL" --dry-run | "$PY" -c 'import json,sys; r=json.load(sys.stdin); print(r.get("changed") if r.get("ok") else "error: " + str((r.get("error") or {}).get("message")))' || true)"
+    CHANGED="$("$PAGENTOS" hermes-config --url "$URL" --hermes-home "$HERMES_DIR" --dry-run | "$PY" -c 'import json,sys; r=json.load(sys.stdin); print(r.get("changed") if r.get("ok") else "error: " + str((r.get("error") or {}).get("message")))' || true)"
+    RELOAD=0
     case "$CHANGED" in
       True)
         if confirm "Add the Paperclip connection and the paperclip-work skill to $HERMES_DIR/config.yaml (a backup copy is kept)?"; then
-          "$PAGENTOS" hermes-config --url "$URL" | show config backup mcp_url
+          "$PAGENTOS" hermes-config --url "$URL" --hermes-home "$HERMES_DIR" | show config backup mcp_url
+          RELOAD=1
         fi ;;
       False) note "Hermes already has the Paperclip connection" ;;
       *) die "hermes-config: $CHANGED" ;;
@@ -219,8 +249,14 @@ else
     else
       note "Sign Hermes in: open the address Hermes prints in a browser signed in to Paperclip, enter the code it shows, choose the company and approve within 5 minutes"
       "$H" mcp login paperclip --flow device
+      RELOAD=1
     fi
-    note "If the Hermes gateway (Feishu) is running, restart it to load the Paperclip tools: hermes gateway restart"
+    if [ -n "${CONTAINER:-}" ]; then
+      # 容器里的 gateway 一直在运行，启动时才连接 MCP 服务器：连接配置或登录变了就重启它（只重启 gateway，不重建容器）
+      if [ "$RELOAD" = 1 ]; then "$H" gateway restart >/dev/null && note "restarted the Hermes gateway in the container to load the Paperclip tools"; fi
+    else
+      note "If the Hermes gateway (Feishu) is running, restart it to load the Paperclip tools: hermes gateway restart"
+    fi
   fi
 fi
 
