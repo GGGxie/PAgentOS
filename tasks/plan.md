@@ -55,7 +55,7 @@ Phase 1.x、Phase 2 与已知限制见对应里程碑。
 | 风险 | 影响 | 缓解 |
 |---|---|---|
 | QA Reviewer 判断错误（LLM 验收） | 高 | 通过评论必须写出命令、退出码和输出摘要；用户审阅后再合并；误判不可接受时恢复确定性检查（ADR-0008） |
-| 交给 QA 时 Paperclip 不唤醒 QA Reviewer（34 次交接中 33 次） | 高 | Codex Engineer 转到 `in_review` 时安排 10 分钟后的 monitor；集成测试用替身覆盖这条路径（[#43](https://github.com/GGGxie/PAgentOS/issues/43)） |
+| 交给 QA 时 Paperclip 不唤醒 QA Reviewer（macOS 临时实例 34 次交接中 33 次，开发机临时实例 12 次中 3 次；开发机真实运行 3 次都正常唤醒） | 高 | Codex Engineer 转到 `in_review` 时安排 10 分钟后的 monitor；集成测试用替身覆盖这条路径（[#43](https://github.com/GGGxie/PAgentOS/issues/43)） |
 | Codex 漏挂评审阶段 | 中 | Hermes 把没有 QA 通过记录的 `done` 报告为"没有经过 QA" |
 | Codex 在沙箱里不能提交（`.git` 只读） | 中 | 指令要求改动留在 worktree、由用户提交；QA 检查工作区的改动；backup 列出还有改动的 worktree |
 | Assistant MCP 是实验功能，接口可能变化 | 中 | 固定 Paperclip 版本；升级前在临时实例上验证 |
@@ -67,7 +67,7 @@ Phase 1.x、Phase 2 与已知限制见对应里程碑。
 
 - Checkpoint A：`apply` 在临时实例上收敛且幂等，指令被改后能覆盖并报告。完成（[#36](https://github.com/GGGxie/PAgentOS/issues/36)）。
 - Checkpoint B：Assistant MCP 的 OAuth 设备码流程、建任务、权限拒绝和令牌刷新在临时实例上实测（[#37](https://github.com/GGGxie/PAgentOS/issues/37)）；backup → drill → restore → apply 实测（[#38](https://github.com/GGGxie/PAgentOS/issues/38)）；Mac 上在新克隆的仓库里用空数据目录运行 `setup.sh`，包括最新版 Hermes 的 MCP 登录（[#39](https://github.com/GGGxie/PAgentOS/issues/39)）。完成。
-- Checkpoint C：真实 Hermes + Codex 端到端，成功与失败各一次（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）。
+- Checkpoint C：真实 Hermes + Codex 端到端，成功与失败各一次（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）。完成（2026-12-31，开发机正式部署）：失败场景由用户在 Codex 动手前把任务交给 QA 触发，QA 退回、Hermes 如实汇报，之后 Codex 修改、QA 通过。
 
 ## 历史
 

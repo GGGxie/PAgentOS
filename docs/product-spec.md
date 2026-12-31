@@ -92,21 +92,21 @@ tasks/plan.md          实施计划与 Issue 索引（任务在 GitHub Issues）
 
 ## Success Criteria
 
-MVP 验收场景：
+MVP 验收场景。证据：端到端见 [#17](https://github.com/GGGxie/PAgentOS/issues/17)（开发机正式部署，2026-12-29 至 12-31），复现见 [#39](https://github.com/GGGxie/PAgentOS/issues/39)、[#34](https://github.com/GGGxie/PAgentOS/issues/34)，迁移见 [#38](https://github.com/GGGxie/PAgentOS/issues/38)（宿主机安装；Docker 部署见 [#42](https://github.com/GGGxie/PAgentOS/issues/42)）。
 
-- [ ] Hermes 通过 Assistant MCP 成功创建 Paperclip 任务。
-- [ ] Paperclip 把任务分配给 Codex Engineer，Codex 在独立 git worktree 中运行。
-- [ ] 用户可以通过 Hermes 查询任务的真实状态，与 Paperclip 界面一致。
-- [ ] 任务与运行记录可关联。
-- [ ] Codex 完成修改，QA Reviewer 运行验收命令；通过评论里有命令、退出码和输出摘要。
-- [ ] Hermes 依据 Paperclip 的记录汇报。
-- [ ] 测试失败的任务不会被汇报为验收通过。
-- [ ] 系统中没有合并代码的路径；测试仓库的主分支在 MVP 结束后未变。
-- [ ] 同一个请求重复执行只产生一个任务（`requestId`）。
-- [ ] 重启 Paperclip 后，已完成任务不会再次执行。
-- [ ] 至少一次成功场景、一次失败场景。
-- [ ] 复现：新机器上按 `setup.sh` 的提示完成部署，`apply` 第二次运行没有改动。
-- [ ] 迁移：`drill` 证明备份可以恢复；恢复到新数据目录后任务历史、代理指令、secret 和仓库完整。
+- [x] Hermes 通过 Assistant MCP 成功创建 Paperclip 任务。
+- [x] Paperclip 把任务分配给 Codex Engineer，Codex 在独立 git worktree 中运行。
+- [ ] 用户可以通过 Hermes 查询任务的真实状态，与 Paperclip 界面一致。（Hermes 的汇报与 API 记录一致；界面待用户核对，[#34](https://github.com/GGGxie/PAgentOS/issues/34)）
+- [x] 任务与运行记录可关联。
+- [x] Codex 完成修改，QA Reviewer 运行验收命令；通过评论里有命令、退出码和输出摘要。
+- [x] Hermes 依据 Paperclip 的记录汇报。
+- [x] 测试失败的任务不会被汇报为验收通过。
+- [x] 系统中没有合并代码的路径；测试仓库的主分支在 MVP 结束后未变。
+- [x] 同一个请求重复执行只产生一个任务（`requestId`）。
+- [x] 重启 Paperclip 后，已完成任务不会再次执行。
+- [x] 至少一次成功场景、一次失败场景。
+- [x] 复现：新机器上按 `setup.sh` 的提示完成部署，`apply` 第二次运行没有改动。
+- [x] 迁移：`drill` 证明备份可以恢复；恢复到新数据目录后任务历史、代理指令、secret 和仓库完整。
 
 ## Out of Scope (Deferred)
 

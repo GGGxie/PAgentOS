@@ -11,11 +11,11 @@
 | 能力 | 状态 | 证据 |
 |---|---|---|
 | Paperclip 配置声明化（`apply`） | 完成 | `uv run pytest -q`；临时实例上的集成测试（`PAGENTOS_IT=1 ... -m integration`）；[#36](https://github.com/GGGxie/PAgentOS/issues/36) |
-| Hermes 通过 Assistant MCP 使用 Paperclip | Paperclip 一侧在临时实例上实测完成（OAuth 设备码、建任务、权限拒绝、令牌刷新）；最新版 Hermes 客户端在临时 `HERMES_HOME` 里实测完成（设备码登录、`hermes mcp test` 连上 37 个工具）；待用户升级自己的 Hermes 并登录 | [#37](https://github.com/GGGxie/PAgentOS/issues/37) |
-| QA Reviewer 验收 | 代理与指令已配置；评审流程依赖的 Paperclip 行为在临时实例上用脚本化的 codex 替身实测，交接时 QA 常常不被唤醒，由 Codex 安排的 monitor 兜底（[#43](https://github.com/GGGxie/PAgentOS/issues/43)）；真实运行需要网关 key | [#33](https://github.com/GGGxie/PAgentOS/issues/33)、[#17](https://github.com/GGGxie/PAgentOS/issues/17) |
+| Hermes 通过 Assistant MCP 使用 Paperclip | 完成：开发机上用户自己的 Hermes（官方镜像 v1.1.2，在容器里运行）已登录，在对话里建任务、补充要求、汇报 | [#37](https://github.com/GGGxie/PAgentOS/issues/37)、[#52](https://github.com/GGGxie/PAgentOS/issues/52) |
+| QA Reviewer 验收 | 完成：真实任务里通过和退回都有记录，评论写出命令、退出码和输出摘要。Codex Engineer 的 3 次真实交接，QA 都在交接时被唤醒；临时实例上仍会漏唤醒，monitor 保留作兜底（[#43](https://github.com/GGGxie/PAgentOS/issues/43)） | [#17](https://github.com/GGGxie/PAgentOS/issues/17)、[#43](https://github.com/GGGxie/PAgentOS/issues/43) |
 | 备份、恢复与迁移演练 | 宿主机安装完成（临时实例上 backup → drill → restore → apply）；Docker 部署待做 | [#38](https://github.com/GGGxie/PAgentOS/issues/38)、[#42](https://github.com/GGGxie/PAgentOS/issues/42) |
-| 一键部署 `setup.sh` | Mac 完成：从新克隆的仓库和空数据目录实测，再次运行时跳过已完成的步骤；开发机待用户运行 | [#39](https://github.com/GGGxie/PAgentOS/issues/39)、[#34](https://github.com/GGGxie/PAgentOS/issues/34) |
-| 真实端到端（Hermes → Paperclip → Codex → QA → 汇报） | 阻塞：需要网关 key 和 Hermes 升级 | [#17](https://github.com/GGGxie/PAgentOS/issues/17) |
+| 一键部署 `setup.sh` | 完成：Mac 上从新克隆的仓库和空数据目录实测；开发机上 Docker 部署分支正式部署（2026-12-29）；再次运行时跳过已完成的步骤 | [#39](https://github.com/GGGxie/PAgentOS/issues/39)、[#34](https://github.com/GGGxie/PAgentOS/issues/34) |
+| 真实端到端（Hermes → Paperclip → Codex → QA → 汇报） | 完成（2026-12-31）：成功场景、QA 退回的失败场景、同一个 `requestId` 重放、重启后已完成任务不重跑。剩下用户在 Paperclip 界面里核对一遍任务、评论和评审决定 | [#17](https://github.com/GGGxie/PAgentOS/issues/17)、[#34](https://github.com/GGGxie/PAgentOS/issues/34) |
 
 各阶段的任务以 [GitHub 里程碑](https://github.com/GGGxie/PAgentOS/milestones)为准，本文只描述方向与进入条件。
 

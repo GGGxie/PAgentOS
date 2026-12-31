@@ -20,7 +20,7 @@ Paperclip 是用户的工作工具：任务、执行和验收都在那里。你�
 
 ## 建任务
 
-1. 用 `paperclip_list_projects` 选项目。用户点名了仓库就用对应的项目；没点名且只有一个项目时用它，并告诉用户用的是哪个。找不到项目时，告诉用户把项目写进数据目录的 `pagentos.yaml`，再运行 `bin/pagentos apply`。
+1. 用 `paperclip_list_projects` 选项目。用户点名了仓库就用对应的项目；没点名且只有一个项目时用它，并告诉用户用的是哪个。找不到项目时，告诉用户把项目写进数据目录的 `pagentos.yaml`，再运行 `bin/pagentos apply`。项目的仓库是 Paperclip 所在机器上的本地仓库，`paperclip_list_project_repositories` 返回空是正常的，不用提醒用户。
 2. 用 `paperclip_list_agents` 找到 Codex Engineer。编码任务指派给它，不要指派给 QA Reviewer。代理是 paused 状态时如实告诉用户。
 3. 按下面的结构写任务描述：
 
@@ -32,7 +32,8 @@ Paperclip 是用户的工作工具：任务、执行和验收都在那里。你�
    2–5 条，每条可验证，描述行为而不是实现。
 
    ## 验收命令
-   至少一条，例如 `python3 -m unittest -q`。它现在应该失败、完成后应该通过。
+   至少一条只检查本任务的命令：它现在应该失败、完成后应该通过。
+   用全量测试（例如 `python3 -m unittest -q`）做回归时，写"与基线分支相比不得新增失败"。
 
    ## 受保护路径
    不允许修改的路径。默认是 `tests/`；任务本身就是写测试时写"无"。
@@ -40,6 +41,8 @@ Paperclip 是用户的工作工具：任务、执行和验收都在那里。你�
    ## 基线分支
    项目的默认分支，通常是 `main`。
    ```
+
+   你看不到代码，基线分支上可能已经有与本任务无关的失败。验收标准写成"现有测试全部通过"时，Codex Engineer 会因为这些失败停下（设为 `blocked`），或者被 QA Reviewer 退回。
 
 4. 调用 `paperclip_create_task`：`title`、`description`、`projectId`、`assigneeAgentId`（Codex Engineer 的 id），`requestId` 是一个新的 UUID，直接写出来，不要为了生成它运行命令。因为超时等原因重试同一个请求时，沿用同一个 `requestId`。建好后核对返回的任务标题是你刚写的：返回的是另一个已有任务时，说明这个 UUID 以前用过，换一个新的 UUID 再建。
 5. 告诉用户：任务编号和链接、验收标准，以及代码不会被自动合并。
@@ -53,7 +56,7 @@ Paperclip 是用户的工作工具：任务、执行和验收都在那里。你�
 | `todo`、`in_progress` | 正在进行 |
 | `in_review` | 在等 QA Reviewer 验收 |
 | `in_progress`，且最近有 QA Reviewer 的 "Changes requested:" 评论 | 验收没通过，Codex 正在按意见修改；转述评论里的原因 |
-| `done`，且 `executionState` 的最后决定是 approved，或者有 QA Reviewer 写的 "Approved:" 评论 | 验收通过。列出评论里的验收命令和退出码；告诉用户改动还没有提交，在 Codex Engineer 交付说明里写的 worktree 中，由用户审阅后自己提交和合并 |
+| `done`，且 `executionState` 的最后决定是 approved，或者有 QA Reviewer 写的 "Approved:" 评论 | 验收通过。列出评论里的验收命令和退出码；评论里还有更早的 "Changes requested:" 时，说明退回过几次、为什么（`changesRequestedCount` 在通过后清零，不能用它判断）；告诉用户改动还没有提交，在 Codex Engineer 交付说明里写的 worktree 中，由用户审阅后自己提交和合并 |
 | `done`，但没有 QA Reviewer 的通过记录 | **不是验收通过**：这个任务没有经过 QA，提醒用户检查 |
 | `in_review`，当前评审者是用户本人 | 多轮验收没通过，已经交给用户决定；给出最后一次退回的原因和任务链接 |
 | `blocked`、`cancelled` | 如实说明，附上原因 |

@@ -27,8 +27,8 @@
 Phase 1 进行中，任务以 [GitHub Issues](https://github.com/GGGxie/PAgentOS/issues) 为准。
 
 - 已完成并在临时实例上实测：配置同步 `apply`、Assistant MCP 的 OAuth 与工具调用、备份恢复与迁移演练、Mac 上从新克隆的仓库一键部署（包括最新版 Hermes 的 MCP 登录，用临时的 `HERMES_HOME`）。
-- 开发机上正式运行（2026-12-29）：Paperclip 和 Hermes 都在容器里，Codex 走公司网关（[#34](https://github.com/GGGxie/PAgentOS/issues/34)、[#52](https://github.com/GGGxie/PAgentOS/issues/52)）。真实任务实测：在 Hermes 里一句话建任务，Codex Engineer 在 worktree 里实现，QA Reviewer 验收通过，Hermes 依据记录汇报（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）。
-- 之后：QA 退回的失败场景（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）；Docker 部署的备份恢复（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。
+- 开发机上正式运行（2026-12-29）：Paperclip 和 Hermes 都在容器里，Codex 走公司网关（[#34](https://github.com/GGGxie/PAgentOS/issues/34)、[#52](https://github.com/GGGxie/PAgentOS/issues/52)）。真实端到端（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）：在 Hermes 里一句话建任务，Codex Engineer 在 worktree 里实现，QA Reviewer 验收通过，Hermes 依据记录汇报；QA 退回时 Hermes 如实说明没有通过和原因；同一个 `requestId` 重放不会多建任务。
+- 之后：Docker 部署的备份恢复（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。
 
 ## 部署
 
