@@ -15,7 +15,9 @@ first admin, approve a board API key (https://github.com/GGGxie/PAgentOS/issues/
 - DIR/work: mounted into the container at the same path. The tests' temporary directories go here
   (pytest --basetemp DIR/work/pytest), so the repositories, worktrees and codex stand-ins they hand to
   Paperclip are valid inside the container too;
-- DIR/it.env (mode 600): PAGENTOS_IT, PAGENTOS_IT_URL and PAGENTOS_IT_BOARD_KEY for pytest;
+- DIR/it.env (mode 600): PAGENTOS_IT, PAGENTOS_IT_URL and PAGENTOS_IT_BOARD_KEY for pytest, and for
+  tests/test_live_backup.py the container (PAGENTOS_IT_CONTAINER), DIR/paperclip.env (PAGENTOS_IT_SECRETS) and
+  DIR/admin.json (PAGENTOS_IT_ADMIN);
 - DIR/admin.json (mode 600): email and password of the instance admin, for steps that need a browser session,
   such as approving an Assistant MCP connection (Hermes' device login).
 
@@ -178,7 +180,11 @@ def start(port: int | None, image: str | None) -> dict[str, Any]:
         key, admin = board_key(url)
     except Failure as exc:
         raise Failure(f"{exc}. Logs: docker logs {container}. Clean up: {stop_hint}") from None
-    write_private(base / "it.env", f"PAGENTOS_IT=1\nPAGENTOS_IT_URL={url}\nPAGENTOS_IT_BOARD_KEY={key}\n")
+    # The container, its signing secrets and the admin's sign-in: tests/test_live_backup.py backs it up and checks that
+    # the restored Paperclip accepts the same board key and browser session
+    write_private(base / "it.env", f"PAGENTOS_IT=1\nPAGENTOS_IT_URL={url}\nPAGENTOS_IT_BOARD_KEY={key}\n"
+                                   f"PAGENTOS_IT_CONTAINER={container}\nPAGENTOS_IT_SECRETS={base / 'paperclip.env'}\n"
+                                   f"PAGENTOS_IT_ADMIN={base / 'admin.json'}\n")
     write_private(base / "admin.json", json.dumps(admin) + "\n")
     basetemp = work / "pytest"
     return {

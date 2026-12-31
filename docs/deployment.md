@@ -284,7 +284,7 @@ env PAPERCLIP_HOME="$T" PAPERCLIP_INSTANCE_ID=it PORT=3197 PAPERCLIP_TELEMETRY_D
 PAGENTOS_IT=1 PAGENTOS_IT_URL=http://127.0.0.1:3197 uv run pytest -q -m integration
 ```
 
-每次运行会新建名为 `pagentos-it-<时间>` 和 `pagentos-it-flow-<时间>` 的公司。后者的代理用脚本化的 codex 替身（`tests/fake_codex.py`，不调用模型）按代理指令走两轮评审，大约一分钟；只靠 monitor 才开始的评审会显示为警告（[#43](https://github.com/GGGxie/PAgentOS/issues/43)）。用完停止进程，删除临时目录。
+每次运行会新建名为 `pagentos-it-<时间>` 和 `pagentos-it-flow-<时间>` 的公司。后者的代理用脚本化的 codex 替身（`tests/fake_codex.py`，不调用模型）按代理指令走两轮评审，大约一分钟；只靠 monitor 才开始的评审会显示为警告（[#43](https://github.com/GGGxie/PAgentOS/issues/43)）。Docker 部署的备份测试 `tests/test_live_backup.py` 在这里跳过，它只在下面"开发机（Linux）上的临时实例"上运行。用完停止进程，删除临时目录。
 
 也可以用 authenticated 的临时实例：在临时目录里新克隆本仓库，在克隆里运行 `PAGENTOS_DATA_DIR=<临时目录>/data PORT=3211 scripts/setup.sh --skip-hermes`（不碰 `~/pagentos-data` 和 `~/.hermes`）。运行集成测试时设置 `PAGENTOS_IT_URL=http://127.0.0.1:3211`，并把 `PAGENTOS_IT_BOARD_KEY` 设为那个克隆的 `.runtime/pagentos.env` 里的 `PAGENTOS_BOARD_API_KEY`。
 
@@ -305,6 +305,7 @@ uv run python scripts/it-instance.py stop DIR   # 删除容器和 DIR
 - `DIR/admin.json`（权限 600）里是管理员的邮箱和密码，用于需要浏览器会话的步骤，例如批准 Hermes 的 MCP 设备码登录（`POST /api/mcp/device/consent`，带 `Origin: http://localhost:<端口>`）。
 - 和 compose 一样，容器先运行 `deploy/docker/pagentos-entrypoint.sh`（只读挂载），再运行镜像自己的入口和命令。原因见上面"开发机（Docker Compose）"的"入口脚本"。
 - 中途失败时容器和目录会保留，错误信息里有 `docker logs` 和 `stop` 的命令。找遗留的容器：`docker ps -a --filter label=pagentos.it.dir`。
+- `DIR/it.env` 还写了容器名、`DIR/paperclip.env` 和 `DIR/admin.json` 的路径，供 `tests/test_live_backup.py` 使用（没有 `PAGENTOS_IT_CONTAINER` 时这个测试跳过）。它在这个实例上验证 Docker 部署的备份和恢复：backup → drill → restore 到新的数据卷 → 用 `deploy/docker/docker-compose.yml`（镜像换成实例的镜像）`docker-compose up -d`，恢复出的 Paperclip 接受原来的 board key 和浏览器会话（会话要求签名密钥相同）。恢复出的容器叫 `<实例容器名>-restore-<随机后缀>`，数据卷是它加 `-data`，端口是回环地址上的空闲端口；测试结束时删除。测试被强行中断时用 `docker ps -a --filter name=-restore-` 和 `docker volume ls --filter name=-restore-` 找遗留的容器和数据卷。升级镜像时（`start --image <新镜像>`）这个测试检查新镜像上备份和恢复是否仍然可用（[#42](https://github.com/GGGxie/PAgentOS/issues/42)、[#44](https://github.com/GGGxie/PAgentOS/issues/44)）。
 
 ## 停止、升级、回滚
 

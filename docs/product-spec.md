@@ -79,8 +79,8 @@ tasks/plan.md          实施计划与 Issue 索引（任务在 GitHub Issues）
 ## Testing Strategy
 
 - 单元测试：`tests/paperclip_fake.py` 模拟 Paperclip API；备份恢复用临时目录、真实的压缩包和 git 仓库，数据库脚本用替身。
-- 集成测试：`tests/test_live_apply.py`，对一个临时的 Paperclip 实例（`PAGENTOS_IT=1 PAGENTOS_IT_URL=... uv run pytest -q -m integration`），验证 apply 收敛且幂等、在 Paperclip 里改过的指令被覆盖并报告。`tests/test_live_flow.py` 在同一个实例上用脚本化的 codex 替身（`tests/fake_codex.py`）按代理指令走两轮评审，验证指令依赖的 Paperclip 行为：worktree、执行者挂评审阶段、交给 QA、退回、通过、交接时的 monitor。替身不能证明 Codex 和 QA Reviewer 会怎么做。
-- 手工验证（在临时实例上）：authenticated 模式下的 board-login 与 apply；Assistant MCP 的 OAuth 设备码流程和工具调用；backup → drill → restore 到另一个数据目录 → 启动 → apply；Mac 上在新克隆的仓库里用空数据目录运行 `setup.sh`（本机已有的安装发现不了 lockfile 之类的问题）。
+- 集成测试：`tests/test_live_apply.py`，对一个临时的 Paperclip 实例（`PAGENTOS_IT=1 PAGENTOS_IT_URL=... uv run pytest -q -m integration`），验证 apply 收敛且幂等、在 Paperclip 里改过的指令被覆盖并报告。`tests/test_live_flow.py` 在同一个实例上用脚本化的 codex 替身（`tests/fake_codex.py`）按代理指令走两轮评审，验证指令依赖的 Paperclip 行为：worktree、执行者挂评审阶段、交给 QA、退回、通过、交接时的 monitor。替身不能证明 Codex 和 QA Reviewer 会怎么做。`tests/test_live_backup.py` 只在 `scripts/it-instance.py` 的 Docker 实例上运行：Docker 部署的 backup → drill → restore 到新的数据卷 → `docker-compose up -d`，验证恢复出的 Paperclip 记录数与备份一致，原来的 board key 和浏览器会话仍然有效。
+- 手工验证（在临时实例上）：authenticated 模式下的 board-login 与 apply；Assistant MCP 的 OAuth 设备码流程和工具调用；宿主机安装的 backup → drill → restore 到另一个数据目录 → 启动 → apply；Mac 上在新克隆的仓库里用空数据目录运行 `setup.sh`（本机已有的安装发现不了 lockfile 之类的问题）。
 - 端到端：真实 Hermes + Paperclip + Codex，至少一次成功、一次失败（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）。
 - Mock 测试结果不作为真实集成成功的证据。
 
