@@ -75,6 +75,9 @@ unset OPENAI_API_KEY CODEX_API_KEY ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
 # （实测：该地址被端口转发占用时，代理的请求和运行令牌发到了另一个实例）；PAGENTOS_*（含 board key）
 # 会被代理子进程继承。
 unset PAPERCLIP_API_URL PAPERCLIP_API_KEY
+# PAPERCLIP_CONFIG 优先于 PAPERCLIP_HOME 和实例名：环境里带着别的值时，onboard 和 run 会用别处的配置
+# （2026-12-31 在 Paperclip 镜像里实测：onboard 去写 /paperclip/instances/default/config.json）
+unset PAPERCLIP_CONFIG
 for v in $(compgen -e | grep -E '^PAGENTOS?_' || true); do unset "$v"; done
 
 require_install() {

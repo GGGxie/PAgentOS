@@ -9,7 +9,7 @@
 
 | 依赖 | 版本 | 说明 |
 |---|---|---|
-| macOS arm64 或 Linux | — | 在 macOS arm64 上验证过。Linux 上做宿主机安装需要 glibc ≥ 2.28（Node 24 官方二进制的要求）；更旧的 Linux（如开发机的 CentOS 7）用 Docker 部署 |
+| macOS arm64 或 Linux | — | 在 macOS arm64 上验证过。Linux 上做宿主机安装需要 glibc ≥ 2.28（Node 24 官方二进制的要求），2026-12-31 在 Debian 13 容器里实测过 `scripts/paperclip.sh install` / `start`、apply、备份恢复和集成测试；但 `setup.sh` 在 Linux 上总是走 Docker 部署，宿主机安装要按下面"宿主机安装"分步执行。更旧的 Linux（如开发机的 CentOS 7）用 Docker 部署 |
 | git | 2.28+ | Linux 上要排在 `/usr/bin/git` 之前 |
 | uv | 0.9+ | `bin/pagentos` 的 Python 环境（Python 3.11，由 uv 管理） |
 | Docker、docker-compose | 20.10、1.18+ | 只用于 Docker 部署。用户不在 docker 组里时，docker 命令要用 sudo |
@@ -253,7 +253,11 @@ bin/pagentos restore /Volumes/Backup/pagentos/pagentos-<时间> [--data-dir DIR]
 - drill：在固定版本镜像的一次性容器里恢复数据库（没有网络，用完删除），不碰运行中的容器。
 - restore：在还没有 Paperclip 容器和数据卷的机器上，新建数据卷，用一次性容器恢复数据库、解开实例文件（不含 `config.json` 和 `.env`）；签名密钥写回 `deploy/docker/paperclip.env`，`docker-setup.sh` 刚生成的那份保留为 `paperclip.env.bak-<时间>`；仓库和 `pagentos.yaml` 放进数据目录。失败时删除新建的数据卷和本次创建的文件。
 - `bin/pagentos` 直接调用 docker，不经过 sudo：当前用户要在 docker 组里。
-- 只能恢复到同一种部署：Mac 的备份不能恢复到开发机，反过来也不行，restore 会拒绝（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。
+- 两种部署之间也能恢复（Mac ↔ 开发机，[#42](https://github.com/GGGxie/PAgentOS/issues/42)）：
+  - 宿主机安装的备份恢复到 Docker 部署：不解开 `config.json`，否则镜像的 `PAPERCLIP_CONFIG` 会读到旧机器的路径；签名密钥写进 `paperclip.env`。宿主机实例的 `.env` 没有 `BETTER_AUTH_SECRET`，Paperclip 那时用 agent JWT 密钥签登录，所以恢复时把它也当作 `BETTER_AUTH_SECRET`，旧机器上的登录和令牌继续有效。
+  - Docker 部署的备份恢复到宿主机安装：备份里没有 `config.json`，restore 按 `paperclipai onboard` 的格式写一份（authenticated，`127.0.0.1:3100`，路径都在新的实例目录下），签名密钥就是实例的 `.env`。
+  - 数据库里旧机器的路径由 apply 改过来：codex 路径、项目的仓库、托管指令（改回 managed）、Paperclip 给代理选的 `CODEX_HOME`。
+  - 2026-12-31 在开发机上实测两个方向：Docker 部署和一套 Linux 宿主机安装之间（在 Debian 13 容器里运行 `scripts/paperclip.sh`）。还没有在 Mac 上做。
 - 在同一台机器上恢复到另一套部署（例如验证备份）时，旧的数据目录还在，apply 会拒绝改绑项目的仓库路径（见"常见问题"）。在新机器上旧路径不存在，apply 自动改绑。
 
 迁移到另一台机器：
@@ -332,7 +336,6 @@ uv run python scripts/it-instance.py stop DIR   # 删除容器和 DIR
 | backup 报 `database is not running` | Paperclip 没有运行 | `scripts/paperclip.sh start` |
 | restore 报 `these exist` | 目标数据目录里已有实例或同名仓库 | 换一个数据目录（`--data-dir`），或者先把它们挪走 |
 | Docker 部署的 restore 报 `these exist: the container …` 或 `the Docker volume …` | 这台机器上已经有这套 Paperclip | 确认它的数据不再需要后，在 `deploy/docker` 里 `docker-compose down -v`（会删除数据卷），再恢复；或者设置 `PAGENTOS_DOCKER_NAME` 等变量恢复成另一套 |
-| restore 报 `restoring it into the … deployment is not supported yet` | 备份来自另一种部署（Mac 的宿主机安装和开发机的 Docker 部署之间） | 还不支持（[#42](https://github.com/GGGxie/PAgentOS/issues/42)） |
 | 任务停在 `in_review`，QA Reviewer 一直没有运行 | Paperclip 在交接时没有唤醒 QA（[#43](https://github.com/GGGxie/PAgentOS/issues/43)） | 等 Codex Engineer 安排的 monitor（转到 `in_review` 后 10 分钟）；等不及时在任务上写一条评论，评论会唤醒 QA。界面上的 Retry 在这种情况下不起作用 |
 | 任务刚建好或刚被退回就变成 `blocked`，系统评论说 "the original assignee is not invokable" | 负责的代理被暂停了（paused） | 恢复代理后它不会自己开始：在任务上写一条评论（或让 Hermes 补充一句），评论会唤醒它（2026-12-31 实测） |
 | 代理运行失败：`Agent token did not verify` | Paperclip 进程环境里有指向别处的 `PAPERCLIP_API_URL` | 用 `scripts/paperclip.sh` 启动（会清除这个变量） |

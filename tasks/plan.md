@@ -41,7 +41,7 @@ Hermes 是用户的数字分身，Paperclip 是用户的工作工具，两者通
 | [#38](https://github.com/GGGxie/PAgentOS/issues/38) | 备份、恢复与迁移演练 |
 | [#39](https://github.com/GGGxie/PAgentOS/issues/39) | 一键部署 `scripts/setup.sh` |
 | [#40](https://github.com/GGGxie/PAgentOS/issues/40) | 删除集成层运行时代码并更新文档 |
-| [#42](https://github.com/GGGxie/PAgentOS/issues/42) | Docker 部署的备份与恢复（开发机上完成；剩下 Mac 与开发机之间的迁移） |
+| [#42](https://github.com/GGGxie/PAgentOS/issues/42) | Docker 部署的备份与恢复，两种部署之间的迁移（开发机上完成；剩下在 Mac 上验证） |
 | [#33](https://github.com/GGGxie/PAgentOS/issues/33) | Codex 使用公司 LLM 网关（需要用户提供 key 文件） |
 | [#34](https://github.com/GGGxie/PAgentOS/issues/34) | 在开发机上部署（需要 sudo，由用户执行） |
 | [#17](https://github.com/GGGxie/PAgentOS/issues/17) | 真实端到端验证：Hermes → Paperclip → Codex → QA → 汇报 |

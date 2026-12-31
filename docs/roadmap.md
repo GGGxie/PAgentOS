@@ -13,7 +13,7 @@
 | Paperclip 配置声明化（`apply`） | 完成 | `uv run pytest -q`；临时实例上的集成测试（`PAGENTOS_IT=1 ... -m integration`）；[#36](https://github.com/GGGxie/PAgentOS/issues/36) |
 | Hermes 通过 Assistant MCP 使用 Paperclip | 完成：开发机上用户自己的 Hermes（官方镜像 v1.1.2，在容器里运行）已登录，在对话里建任务、补充要求、汇报 | [#37](https://github.com/GGGxie/PAgentOS/issues/37)、[#52](https://github.com/GGGxie/PAgentOS/issues/52) |
 | QA Reviewer 验收 | 完成：真实任务里通过和退回都有记录，评论写出命令、退出码和输出摘要。Codex Engineer 的 3 次真实交接，QA 都在交接时被唤醒；临时实例上仍会漏唤醒，monitor 保留作兜底（[#43](https://github.com/GGGxie/PAgentOS/issues/43)） | [#17](https://github.com/GGGxie/PAgentOS/issues/17)、[#43](https://github.com/GGGxie/PAgentOS/issues/43) |
-| 备份、恢复与迁移演练 | 宿主机安装完成（临时实例上 backup → drill → restore → apply）；Docker 部署完成（开发机上临时部署之间 backup → drill → `setup.sh --restore` → apply，正式部署上 backup 和 drill）；两种部署之间的迁移待做 | [#38](https://github.com/GGGxie/PAgentOS/issues/38)、[#42](https://github.com/GGGxie/PAgentOS/issues/42) |
+| 备份、恢复与迁移演练 | 宿主机安装完成（临时实例上 backup → drill → restore → apply）；Docker 部署完成（开发机上临时部署之间 backup → drill → `setup.sh --restore` → apply，正式部署上 backup 和 drill）；两种部署之间的迁移在开发机上实测（Docker 部署 ↔ 容器里的 Linux 宿主机安装），还没有在 Mac 上做 | [#38](https://github.com/GGGxie/PAgentOS/issues/38)、[#42](https://github.com/GGGxie/PAgentOS/issues/42) |
 | 一键部署 `setup.sh` | 完成：Mac 上从新克隆的仓库和空数据目录实测；开发机上 Docker 部署分支正式部署（2026-12-29）；再次运行时跳过已完成的步骤 | [#39](https://github.com/GGGxie/PAgentOS/issues/39)、[#34](https://github.com/GGGxie/PAgentOS/issues/34) |
 | 真实端到端（Hermes → Paperclip → Codex → QA → 汇报） | 完成（2026-12-31）：成功场景、QA 退回的失败场景、同一个 `requestId` 重放、重启后已完成任务不重跑。剩下用户在 Paperclip 界面里核对一遍任务、评论和评审决定 | [#17](https://github.com/GGGxie/PAgentOS/issues/17)、[#34](https://github.com/GGGxie/PAgentOS/issues/34) |
 
@@ -27,7 +27,7 @@
 - 在 default profile 关闭 Kanban dispatcher：[#24](https://github.com/GGGxie/PAgentOS/issues/24)。
 - Paperclip 升级到 2026.12 的版本：评估记录与剩下的工作见 [#44](https://github.com/GGGxie/PAgentOS/issues/44)。
 - 等待用户决定：开机自启 [#21](https://github.com/GGGxie/PAgentOS/issues/21)、备份放在哪里和多久备份一次 [#22](https://github.com/GGGxie/PAgentOS/issues/22)。
-- Mac 与开发机之间的迁移（两种部署之间恢复备份）：[#42](https://github.com/GGGxie/PAgentOS/issues/42)。
+- Mac 上验证两种部署之间的迁移（Linux 上已实测）：[#42](https://github.com/GGGxie/PAgentOS/issues/42)。
 - 已完成：上游源码只读副本与多根工作区 [#35](https://github.com/GGGxie/PAgentOS/issues/35)；多项目接入（现在写在 `pagentos.yaml`）、固定版本 Codex [#26](https://github.com/GGGxie/PAgentOS/issues/26)。
 
 ## Phase 2：异构 Agent 与加固

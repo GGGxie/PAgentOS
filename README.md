@@ -29,7 +29,7 @@ Phase 1 进行中，任务以 [GitHub Issues](https://github.com/GGGxie/PAgentOS
 - 已完成并在临时实例上实测：配置同步 `apply`、Assistant MCP 的 OAuth 与工具调用、备份恢复与迁移演练、Mac 上从新克隆的仓库一键部署（包括最新版 Hermes 的 MCP 登录，用临时的 `HERMES_HOME`）。
 - 开发机上正式运行（2026-12-29）：Paperclip 和 Hermes 都在容器里，Codex 走公司网关（[#34](https://github.com/GGGxie/PAgentOS/issues/34)、[#52](https://github.com/GGGxie/PAgentOS/issues/52)）。真实端到端（[#17](https://github.com/GGGxie/PAgentOS/issues/17)）：在 Hermes 里一句话建任务，Codex Engineer 在 worktree 里实现，QA Reviewer 验收通过，Hermes 依据记录汇报；QA 退回时 Hermes 如实说明没有通过和原因；同一个 `requestId` 重放不会多建任务。
 - Docker 部署的备份、演练和恢复（2026-12-31）：开发机上临时部署之间 backup → drill → `setup.sh --restore` → apply 实测，正式部署上 backup 和 drill 通过（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。
-- 之后：Mac 与开发机之间的迁移（两种部署之间恢复，[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。
+- 两种部署之间的迁移（2026-12-31）：开发机上 Docker 部署和一套 Linux 宿主机安装之间，两个方向都实测了 恢复 → 启动 → apply（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）；还没有在 Mac 上做。
 
 ## 部署
 
@@ -56,7 +56,7 @@ bin/pagentos drill <私有目录>/pagentos-<时间>                 # 证明这�
 scripts/setup.sh --restore <私有目录>/pagentos-<时间>         # 新机器
 ```
 
-备份里有 Paperclip 的 secret 主密钥，要放在私有位置（外接硬盘、私有云盘）。任务的 worktree 不在备份里，迁移前先提交要保留的改动；迁移后停止旧机器上的 Paperclip。两种部署（Mac 的宿主机安装、开发机的 Docker 部署）都能这样迁移，但只能迁到同一种部署，两种之间还不行（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。
+备份里有 Paperclip 的 secret 主密钥，要放在私有位置（外接硬盘、私有云盘）。任务的 worktree 不在备份里，迁移前先提交要保留的改动；迁移后停止旧机器上的 Paperclip。两种部署（Mac 的宿主机安装、开发机的 Docker 部署）都能这样迁移，两种之间也可以；两种之间的迁移在 Linux 上实测过，还没有在 Mac 上做（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。
 
 ## 使用
 

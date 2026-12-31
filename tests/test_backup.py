@@ -664,14 +664,44 @@ def test_a_failed_docker_restore_removes_the_volume_it_created(docker_root, data
     assert (docker_root / "deploy" / "docker" / "paperclip.env").read_text() == before
 
 
-def test_restore_refuses_a_backup_of_the_other_deployment(root, docker_root, data, volume, tmp_path):
-    host_backup = Path(run_backup(root, data, tmp_path / "host-backups")["backup"])
-    with pytest.raises(ConfigError, match="from the host deployment.*not supported yet"):
-        bk.restore(docker_root, host_backup, tmp_path / "new", dep=bk.Docker(docker_root, tmp_path / "new",
-                                                                              run=FakeDocker(volume)))
-    docker = docker_backup(docker_root, data, volume, tmp_path)
-    with pytest.raises(ConfigError, match="from the docker deployment.*not supported yet"):
-        bk.restore(docker_root, docker, tmp_path / "new", helper=FakeHelper())
+def test_a_host_backup_restores_into_the_docker_deployment(root, docker_root, data, tmp_path):
+    host_backup = Path(run_backup(root, data, tmp_path / "host-backups")["backup"])  # .env: the agent JWT secret only
+    fake = FakeDocker(tmp_path / "new-volume", running=False, volume=False)
+    new_data = (tmp_path / "new-data").resolve()
+    (new_data / "repos").mkdir(parents=True)
+    result = bk.restore(docker_root, host_backup, new_data, dep=bk.Docker(docker_root, new_data, run=fake))
+    assert result["deployment"] == "docker" and result["counts"] == COUNTS
+    inst = tmp_path / "new-volume" / "instances" / "default"
+    assert (inst / "secrets" / "master.key").read_text() == "master-key-bytes"
+    assert (inst / "companies/c1/agents/a1/instructions/AGENTS.md").exists()
+    # the host's config.json would point the container at the old machine's paths (PAPERCLIP_CONFIG reads it)
+    assert not (inst / "config.json").exists() and not (inst / ".env").exists()
+    # logins on the host were signed with the agent JWT secret: the container keeps doing that
+    saved = parse_env_file(docker_root / "deploy" / "docker" / "paperclip.env")
+    assert saved["PAPERCLIP_AGENT_JWT_SECRET"] == "jwt" and saved["BETTER_AUTH_SECRET"] == "jwt"
+    assert saved["PAPERCLIP_TOOL_ACTION_SIGNING_SECRET"] == SECRETS["PAPERCLIP_TOOL_ACTION_SIGNING_SECRET"]
+
+
+def test_a_docker_backup_restores_into_a_host_install(root, docker_root, data, volume, tmp_path):
+    out = docker_backup(docker_root, data, volume, tmp_path)
+    shutil.rmtree(root / "deploy" / "docker")  # the new machine is a host install
+    new = (tmp_path / "mac" / "pagentos-data").resolve()
+    helper = FakeHelper()
+    result = bk.restore(root, out, new, helper=helper)
+    inst = bk.instance_dir(new)
+    assert helper.calls == [["restore", str(out / DB_FILE), str(inst / "db")]]
+    assert result["deployment"] == "host" and result["api_url"] == "http://127.0.0.1:3100"
+    assert parse_env_file(inst / ".env") == SECRETS and (inst / ".env").stat().st_mode & 0o777 == 0o600
+    config = json.loads((inst / "config.json").read_text())
+    assert (inst / "config.json").stat().st_mode & 0o777 == 0o600
+    assert config["database"]["embeddedPostgresDataDir"] == str(inst / "db")
+    assert config["secrets"]["localEncrypted"]["keyFilePath"] == str(inst / "secrets" / "master.key")
+    assert config["storage"]["localDisk"]["baseDir"] == str(inst / "data" / "storage")
+    assert config["server"]["deploymentMode"] == "authenticated" and config["server"]["host"] == "127.0.0.1"
+    assert config["auth"] == {"baseUrlMode": "explicit", "disableSignUp": False, "publicBaseUrl": "http://localhost:3100"}
+    assert "/paperclip/instances/default" not in json.dumps(config)
+    assert (inst / "secrets" / "master.key").read_text() == "master-key-bytes"
+    assert "agent/PER-1" in git(new / "repos" / "sample-app", "branch", "--list")
 
 
 def test_repack_instance_names_members_like_a_host_install(tmp_path):

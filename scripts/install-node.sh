@@ -3,7 +3,8 @@
 # 不修改全局 PATH、Homebrew 或 shell 配置；删除 .runtime/toolchain 即可回滚。
 set -euo pipefail
 
-NODE_VERSION="${NODE_VERSION:-v24.22.3}"
+# 不读 NODE_VERSION：官方 node 镜像（Paperclip 的镜像也是）把它设成不带 v 的 24.22.3，下载地址会 404（2026-12-31）
+NODE_VERSION="${PAGENTOS_NODE_VERSION:-v24.22.3}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOLCHAIN="$ROOT/.runtime/toolchain"
 

@@ -114,7 +114,7 @@ MVP 验收场景。证据：端到端见 [#17](https://github.com/GGGxie/PAgentO
 - Claude Code、Hermes Worker、Kiro 接入与路由（Phase 2）。
 - 推送通知（见 ADR-0006，[#29](https://github.com/GGGxie/PAgentOS/issues/29)）。
 - OS 级隔离、远程 Linux 执行（Phase 2，[#27](https://github.com/GGGxie/PAgentOS/issues/27)）。
-- 两种部署（宿主机安装、Docker 部署）之间的迁移（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。
+- 在 Mac 上验证两种部署之间的迁移（Linux 上已实测，[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。
 - 评估指标与 Personal AI Benchmark（Phase 4）。
 
 ## Open Questions

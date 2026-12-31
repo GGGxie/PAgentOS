@@ -31,7 +31,11 @@ Two deployments (https://github.com/GGGxie/PAgentOS/issues/42):
   in the official image: docker exec into the running container to back up the database, a one-off container
   without network for drill and restore. The instance files are read with tar in the container.
 
-The manifest records the deployment a backup comes from. Restoring into the other deployment is not supported yet.
+The manifest records the deployment a backup comes from, and a backup restores into either deployment. Into the
+Docker deployment, config.json is left out (the container is configured by environment variables) and the signing
+secrets go to deploy/docker/paperclip.env; into a host install, a backup of the Docker deployment gets a config.json
+for the new instance directory. Paths the database keeps from the old machine (repositories, codex, managed
+instructions) are bound to the new ones by `bin/pagentos apply`.
 """
 
 from __future__ import annotations
@@ -430,6 +434,10 @@ class Docker:
         """deploy/docker/paperclip.env with the backup's secrets. A different existing file is kept next to it;
         returns its path."""
         restored = {k: v for k, v in parse_env_text(env_text).items() if k in SIGNING_SECRETS and v}
+        # A host install's .env has no BETTER_AUTH_SECRET: Paperclip then signs logins with the agent JWT secret
+        # (server/src/auth/better-auth.ts). Keep that, so that its sessions and tokens stay valid here.
+        if "BETTER_AUTH_SECRET" not in restored and "PAPERCLIP_AGENT_JWT_SECRET" in restored:
+            restored["BETTER_AUTH_SECRET"] = restored["PAPERCLIP_AGENT_JWT_SECRET"]
         current = parse_env_file(self.secrets_file)
         merged = {key: restored.get(key) or current.get(key) or secrets.token_hex(32) for key in SIGNING_SECRETS}
         if self.secrets_file.is_file() and all(current.get(k) == v for k, v in merged.items()):
@@ -741,6 +749,30 @@ def _rebase_config(path: Path, old_root: str, new_root: Path) -> None:
     _private(path)
 
 
+def host_config(instance: Path, port: int = 3100) -> dict[str, Any]:
+    """config.json of a host install for an instance that comes from the Docker deployment: the layout
+    `paperclipai onboard` writes (2026.1117.0), authenticated on the loopback address as scripts/paperclip.sh runs it;
+    scripts/paperclip.sh start persists another PORT the same way as on any instance."""
+    return {
+        "$meta": {"version": 1, "updatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                  "source": "configure"},
+        "database": {"mode": "embedded-postgres", "embeddedPostgresDataDir": str(instance / "db"),
+                     "embeddedPostgresPort": 54329,
+                     "backup": {"enabled": True, "intervalMinutes": 60, "retentionDays": 30,
+                                "dir": str(instance / "data" / "backups")}},
+        "logging": {"mode": "file", "logDir": str(instance / "logs")},
+        "server": {"deploymentMode": "authenticated", "exposure": "private", "bind": "loopback", "host": "127.0.0.1",
+                   "port": port, "allowedHostnames": ["127.0.0.1"], "serveUi": True},
+        "telemetry": {"enabled": False},
+        "updates": {"checkEnabled": True},
+        "auth": {"baseUrlMode": "explicit", "disableSignUp": False, "publicBaseUrl": f"http://localhost:{port}"},
+        "storage": {"provider": "local_disk", "localDisk": {"baseDir": str(instance / "data" / "storage")},
+                    "s3": {"bucket": "paperclip", "region": "us-east-1", "prefix": "", "forcePathStyle": False}},
+        "secrets": {"provider": "local_encrypted", "strictMode": False,
+                    "localEncrypted": {"keyFilePath": str(instance / "secrets" / "master.key")}},
+    }
+
+
 def _compare(expected: dict[str, Any], actual: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], list[str]]:
     tables = {t: {"backup": n, "restored": actual.get(t)} for t, n in expected.items()}
     return tables, [t for t, v in tables.items() if v["backup"] != v["restored"]]
@@ -781,9 +813,6 @@ def restore(root: Path, source: Path, data_dir: Path, *, helper: Helper | None =
                           f"{installed}: update this checkout first (git pull; scripts/paperclip.sh install on a host "
                           "install)")
     kind = _source_deployment(manifest)
-    if kind != dep.kind:
-        raise ConfigError(f"this backup comes from the {kind} deployment, and restoring it into the {dep.kind} deployment is "
-                          f"not supported yet ({DOCKER_ISSUE})")
     if isinstance(dep, Docker):
         return _restore_docker(source, manifest, data_dir, dep, now=now)
     files = manifest["files"]
@@ -807,10 +836,14 @@ def restore(root: Path, source: Path, data_dir: Path, *, helper: Helper | None =
         if mismatches:
             raise ConfigError(f"the restored database differs from the backup in {', '.join(mismatches)}: {tables}")
         _extract(source / INSTANCE_FILE, instance)
-        missing = [name for name in INSTANCE_REQUIRED["host"] if not (instance / name).is_file()]
+        missing = [name for name in INSTANCE_REQUIRED[kind] if not (instance / name).is_file()]
         if missing:
             raise ConfigError(f"{source / INSTANCE_FILE} lacks {', '.join(missing)}")
-        _rebase_config(instance / "config.json", manifest["source"]["instance_dir"], instance)
+        if kind == "docker":
+            # The container was configured by environment variables: write the config.json a host install needs
+            _write_private(instance / "config.json", json.dumps(host_config(instance), indent=2) + "\n")
+        else:
+            _rebase_config(instance / "config.json", manifest["source"]["instance_dir"], instance)
         _restore_data_dir_files(source, files, data_dir, repo_names)
     except BaseException:
         _remove_created(created)

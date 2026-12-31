@@ -57,7 +57,7 @@
 
 - `paperclipai db:backup` 只读实例配置里的数据库端口。配置的端口被占用时，服务器会把内嵌 PostgreSQL 换到下一个空闲端口，`db:backup` 就会备份另一个实例的数据库（在本机三个临时实例上实测）。所以 `backup` 改为调用它背后的 `runDatabaseBackup`（`scripts/paperclip-db.mjs`），端口从 `postmaster.pid` 读取，并确认它属于本实例。备份固定用 JavaScript 引擎，这样只用本仓库安装的 Node 就能恢复，不需要 psql。
 - Codex 的 workspace-write 沙箱不允许写 `.git`：在 linked worktree 里改文件可以，`git add` 和 `git commit` 报 `index.lock: Operation not permitted`（macOS 上的 `codex sandbox`，Codex 0.162.0-alpha 和固定的 0.160.0 结果相同）。Codex Engineer 和 QA Reviewer 的指令改为不提交，QA 检查工作区里的改动。
-- Docker 部署的实例在数据卷里，Node 只在容器里，`backup` / `restore` 当时不支持，移到 [#42](https://github.com/GGGxie/PAgentOS/issues/42)。2026-12-31 起支持：同一个数据库脚本在官方镜像里运行（备份用 `docker exec` 进运行中的容器，演练和恢复用一次性容器），镜像里的 `@paperclipai/db` 是源码，由镜像自带的 tsx 加载；实例文件在容器里用 tar 读写；签名密钥来自 `deploy/docker/paperclip.env`，在备份里存成实例的 `.env`。实例仍在数据卷里，没有移进数据目录（决定 6 在 Docker 部署上的例外）：两种部署之间的恢复还不支持。
+- Docker 部署的实例在数据卷里，Node 只在容器里，`backup` / `restore` 当时不支持，移到 [#42](https://github.com/GGGxie/PAgentOS/issues/42)。2026-12-31 起支持：同一个数据库脚本在官方镜像里运行（备份用 `docker exec` 进运行中的容器，演练和恢复用一次性容器），镜像里的 `@paperclipai/db` 是源码，由镜像自带的 tsx 加载；实例文件在容器里用 tar 读写；签名密钥来自 `deploy/docker/paperclip.env`，在备份里存成实例的 `.env`。实例仍在数据卷里，没有移进数据目录（决定 6 在 Docker 部署上的例外）。两种部署之间的恢复同日也支持了：恢复到 Docker 部署时不解开 `config.json`，恢复到宿主机安装时按 onboard 的格式写一份；宿主机实例的 `.env` 没有 `BETTER_AUTH_SECRET`（Paperclip 退回用 agent JWT 密钥签登录），恢复到 Docker 部署时沿用这个值。
 - drill 不启动 Paperclip 服务器：恢复出来的代理配置指向真实的仓库路径，启动后可能在这些路径上执行任务。
 - 2026-12-24 用脚本化的 codex 替身实测评审流程：Codex Engineer 转到 `in_review` 后，Paperclip 几乎每次都不唤醒 QA Reviewer（QA 的唤醒在 Codex 那次被取消的运行释放环境租约之前被评估，被跳过，之后没有重试）。Codex Engineer 的指令改为在同一个请求里安排 10 分钟后的 `executionPolicy.monitor`，到时间 Paperclip 唤醒当前负责人（[#43](https://github.com/GGGxie/PAgentOS/issues/43)）。
 

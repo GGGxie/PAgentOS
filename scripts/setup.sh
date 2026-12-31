@@ -6,7 +6,7 @@
 #   --yes                    不询问，按默认的"是"执行（认领管理员、批准 board key、批准 MCP 连接仍要在浏览器里完成）
 #   --skip-hermes            只部署 Paperclip，不碰 Hermes
 #   --restore BACKUP         先恢复 bin/pagentos backup 生成的备份：宿主机安装在数据目录里还没有实例时，Docker 部署在
-#                            还没有容器和数据卷时；备份要来自同一种部署。备份里有 Hermes 时询问是否 hermes import
+#                            还没有容器和数据卷时；另一种部署的备份也可以。备份里有 Hermes 时询问是否 hermes import
 #   --codex-api-key-file F   模型网关的 key（权限 600），交给 bin/pagentos apply；只在第一次或轮换时需要
 #   --isolation container    Docker 部署选了 ADR-0007 的方案 B 时
 #
