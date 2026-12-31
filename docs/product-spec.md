@@ -121,4 +121,4 @@ MVP 验收场景。证据：端到端见 [#17](https://github.com/GGGxie/PAgentO
 
 1. （已确认）`custom:oneapi` 是公司资源，整套按公司资源部署（[#15](https://github.com/GGGxie/PAgentOS/issues/15)）。
 2. （已替代）Hermes 不再需要独立的 `pagentos` profile：数字分身就是用户的 default profile，连接配置由用户运行 `hermes-config` 合并（[#14](https://github.com/GGGxie/PAgentOS/issues/14)）。
-3. 需要用户提供公司网关的 key 文件（[#33](https://github.com/GGGxie/PAgentOS/issues/33)）。
+3. （已解决）公司网关的 key 文件：用户 2026-12-29 在开发机上提供，两个代理就绪（[#33](https://github.com/GGGxie/PAgentOS/issues/33)）。
