@@ -96,6 +96,36 @@ def test_apply_needs_the_pinned_codex_in_the_data_directory(home, tmp_path, caps
     assert f"codex binary not found or link broken: {tmp_path / 'data' / 'bin' / 'codex'}" in message
 
 
+def test_info_reads_the_version_with_the_board_key(home, capsys, monkeypatch):
+    """Authenticated Paperclip leaves the version out of /health for anonymous callers (2026.1117.0)."""
+    env_file = home / ".runtime" / "pagentos.env"
+    env_file.parent.mkdir()
+    env_file.write_text("PAPERCLIP_API_URL=http://pc.test\nPAGENTOS_BOARD_API_KEY=bk\nPAGENTOS_COMPANY_ID=co\n")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path, signed_in = request.url.path, request.headers.get("authorization") == "Bearer bk"
+        if path == "/api/health":
+            return httpx.Response(200, json={"status": "ok", "deploymentMode": "authenticated",
+                                             **({"version": "2026.1117.0"} if signed_in else {})})
+        if path == "/.well-known/oauth-protected-resource/mcp/paperclip":
+            return httpx.Response(200, json={"resource": "http://localhost:3100/mcp/paperclip"})
+        if not signed_in:
+            return httpx.Response(401, json={"error": "unauthorized"})
+        if path == "/api/cli-auth/me":
+            return httpx.Response(200, json={"userId": "u1", "source": "board_key"})
+        if path == "/api/instance/settings/experimental":
+            return httpx.Response(200, json={"enableIsolatedWorkspaces": True, "enablePublicMcp": True})
+        if path in ("/api/companies/co/agents", "/api/companies/co/projects"):
+            return httpx.Response(200, json=[])
+        return httpx.Response(404, json={"error": "not found"})
+
+    with_transport(monkeypatch, httpx.MockTransport(handler))
+    assert cli.main(["info"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["version"] == "2026.1117.0" and out["deployment_mode"] == "authenticated"
+    assert out["mcp_url"] == "http://localhost:3100/mcp/paperclip"
+
+
 # -- board login (authenticated mode) ------------------------------------------------------
 
 NEW_BOARD_KEY = "pcp_board_new-secret"

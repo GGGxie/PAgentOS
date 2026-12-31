@@ -168,13 +168,15 @@ def cmd_info(args: argparse.Namespace) -> int:
         health = _health(anonymous)
     mode = health.get("deploymentMode")
     with PaperclipClient(settings.api_url, _board_key(mode, settings, env_file)) as board:
+        # In authenticated mode /health tells the version only to a signed-in caller (2026.1117.0)
+        version = health.get("version") or board.get("/health").get("version")
         flags = board.get("/instance/settings/experimental")
         agents = items(board.get(f"/companies/{settings.company_id}/agents"))
         projects = items(board.get(f"/companies/{settings.company_id}/projects"))
     return _emit({
         "ok": True,
         "deployment_mode": mode or UNAVAILABLE,
-        "version": health.get("version") or UNAVAILABLE,
+        "version": version or UNAVAILABLE,
         "paperclip_ui": board.origin,
         "mcp_url": _announced_mcp_url(settings.api_url),
         "experimental": {k: flags.get(k) for k in ("enableIsolatedWorkspaces", "enablePublicMcp")},
