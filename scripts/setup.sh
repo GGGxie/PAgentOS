@@ -247,10 +247,17 @@ else
     if [ -n "$RESTORE" ] && [ -f "$RESTORE/hermes-backup.zip" ] \
       && confirm "Import the Hermes backup into $HERMES_DIR (memory, sessions, skills; Hermes asks before overwriting files)?"; then
       if [ -n "${CONTAINER:-}" ]; then
-        # 容器里只看得到 Hermes 主目录：先把备份复制进去。-a 保留文件属主（宿主机用户，也就是容器里的 hermes 用户）
-        as_docker_user docker cp -a "$RESTORE/hermes-backup.zip" "$HERMES_CONTAINER:/tmp/hermes-backup.zip"
-        "$H" import /tmp/hermes-backup.zip
+        # 容器里只看得到 Hermes 主目录：先把备份复制进去。docker cp 建出的文件属于 root（加 -a 在 Docker 20.10 上
+        # 也一样），改成宿主机用户，也就是容器里的 hermes 用户。gateway 占着主目录时 hermes import 拒绝导入：先停掉
+        # gateway，导入后重启容器，由容器的主进程把 gateway 拉起来（停掉的 gateway 不会被 gateway restart 拉起来）
+        # （2026-12-31 实测，#42）
+        as_docker_user docker cp "$RESTORE/hermes-backup.zip" "$HERMES_CONTAINER:/tmp/hermes-backup.zip"
+        as_docker_user docker exec "$HERMES_CONTAINER" chown "$(id -u):$(id -g)" /tmp/hermes-backup.zip
+        "$H" gateway stop >/dev/null 2>&1 || true
+        "$H" import /tmp/hermes-backup.zip || note "hermes import failed; the backup stays in $RESTORE/hermes-backup.zip"
         as_docker_user docker exec "$HERMES_CONTAINER" rm -f /tmp/hermes-backup.zip
+        as_docker_user docker restart "$HERMES_CONTAINER" >/dev/null
+        for _ in $(seq 1 60); do hermes_ready && break; sleep 3; done
       else
         "$H" import "$RESTORE/hermes-backup.zip"
       fi

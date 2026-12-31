@@ -862,8 +862,12 @@ def _restore_docker(source: Path, manifest: dict[str, Any], data_dir: Path, dep:
     if hermes_zip:
         hermes = parse_env_file(dep.root / "deploy" / "hermes" / ".env").get("PAGENTOS_HERMES_CONTAINER") \
             or "<Hermes container>"
-        next_steps += [f"docker cp {hermes_zip} {hermes}:/tmp/hermes-backup.zip && bin/hermes import /tmp/hermes-backup.zip"
-                       "  # replaces this machine's Hermes home with the backup",
+        # docker cp makes the file root's; hermes import refuses while the gateway owns the Hermes home, and a stopped
+        # gateway comes back with the container (scripts/setup.sh --restore does the same)
+        next_steps += [f"docker cp {hermes_zip} {hermes}:/tmp/hermes-backup.zip && docker exec {hermes} chown "
+                       f"{dep.uid}:{dep.gid} /tmp/hermes-backup.zip && bin/hermes gateway stop && bin/hermes import "
+                       f"/tmp/hermes-backup.zip && docker restart {hermes}  # replaces this machine's Hermes home with the "
+                       "backup",
                        "bin/hermes mcp test paperclip"]
     next_steps.append("stop Paperclip on the old machine: two machines must not work on the same tasks, and Hermes "
                       "there would replay the same MCP refresh token")

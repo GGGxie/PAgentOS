@@ -263,7 +263,7 @@ bin/pagentos restore /Volumes/Backup/pagentos/pagentos-<时间> [--data-dir DIR]
    - 恢复备份（Docker 部署在第一次创建容器之前恢复到新的数据卷），启动 Paperclip。
    - 请你用旧机器上的账号登录并批准 board key。
    - 运行 apply，把项目、codex 路径和托管指令绑定到新路径。
-   - 询问后 `hermes import` 备份里的 Hermes（Docker 部署先把备份复制进 Hermes 的容器）。
+   - 询问后 `hermes import` 备份里的 Hermes。Docker 部署上先把备份复制进 Hermes 的容器、改成宿主机用户的文件，停掉容器里的 gateway（gateway 占着主目录时 `hermes import` 拒绝导入），导入后重启容器。
 3. 停止旧机器上的 Paperclip（宿主机安装 `scripts/paperclip.sh stop`，Docker 部署在 `deploy/docker` 里 `docker-compose stop`）和 Hermes gateway。两台机器不能同时处理同一批任务；同一份 MCP 刷新令牌被两边使用时，Paperclip 会吊销整个授权，需要重新 `hermes mcp login`。
 
 ## 测试用的临时实例
