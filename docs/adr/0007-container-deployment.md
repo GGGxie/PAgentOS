@@ -74,7 +74,7 @@ bubblewrap 要创建 user namespace。Docker 默认的 seccomp 配置会拒绝�
 - Compose 变量 `PAGENT_DATA_DIR` 改名为 `PAGENTOS_DATA_DIR`，旧的 `.env` 仍然能读。`docker-setup.sh` 不再检查 Python 是否由 uv 管理。
 - `pagent bootstrap` 改为 `bin/pagentos apply`，方案 B 的参数仍是 `--isolation container`。`pagent board-login` 改为 `bin/pagentos board-login`，key 存在 `.runtime/pagentos.env`。
 - QA Reviewer 和 Codex Engineer 一样在容器里进入 Codex 的沙箱，方案 A、B 的取舍对两者相同。
-- `bin/pagentos backup` / `restore` 暂不支持 Docker 部署（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。
+- `bin/pagentos backup` / `restore` 当时不支持 Docker 部署；2026-12-31 起支持，数据库脚本在官方镜像里运行，见 ADR-0008 的实现记录和 [#42](https://github.com/GGGxie/PAgentOS/issues/42)。
 
 ## 更新（2026-12-29）
 

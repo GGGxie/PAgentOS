@@ -29,7 +29,7 @@ scripts/setup.sh [--yes] [--skip-hermes] [--restore BACKUP] [--codex-api-key-fil
 1. `uv sync`。
 2. 部署 Paperclip。
    - Mac：`scripts/paperclip.sh check-install` 检查安装是否完整，不完整时安装固定版本；`--restore` 时先恢复备份；创建测试仓库 `repos/sample-app`；启动。
-   - Linux：`scripts/docker-setup.sh`；询问后执行 `docker-compose up -d`（用户不在 docker 组里时用 sudo）；服务器回答后检查容器里的 Codex 沙箱。
+   - Linux：`scripts/docker-setup.sh`；`--restore` 时在第一次创建容器之前把备份恢复到新的数据卷；询问后执行 `docker-compose up -d`（用户不在 docker 组里时用 sudo）；服务器回答后检查容器里的 Codex 沙箱。
 3. 第一次部署时，等你在浏览器里打开 `http://localhost:<端口>`，注册并认领实例，成为第一个管理员。认领后 Paperclip 会打开新公司的引导向导：不要走它。向导的第一步（给公司起名）就会建一个公司和一个没配置完的代理，第二步是 "Connect a model"。PAgentOS 的公司（Personal Agent OS）和两个代理由第 5 步的 apply 创建，用 `pagentos.yaml` 里的网关。向导已经建了公司时，把那个公司归档（`PATCH /api/companies/<id>`，`{"status": "archived"}`），否则浏览器每次打开都会回到向导（2026-12-29 实测）。
 4. `bin/pagentos board-login`：打印一个链接，在已登录的浏览器里批准。保存的 key 还有效时跳过。
 5. `bin/pagentos apply`。
@@ -160,7 +160,7 @@ bin/pagentos apply --codex-api-key-file <key 文件>   # 先写好 ~/pagentos-da
 - Hermes 要和 Paperclip 在同一台机器上，或者把端口按相同的端口号转发到 Hermes 所在的机器：MCP 的地址绑定在 `http://localhost:<端口>` 上（这种转发没有实测）。
 - 仓库放在数据目录下：`git clone <地址> ~/pagentos-data/repos/<名称>`，再写进 `pagentos.yaml`。
 - board key 30 天过期；命令报 key 被拒绝时，重新运行 `bin/pagentos board-login`。
-- 备份：`bin/pagentos backup` 暂不支持 Docker 部署（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。Paperclip 每小时在数据卷里自动备份到 `/paperclip/instances/default/data/backups`，可以用 `docker cp pagentos-paperclip-<用户名>:/paperclip/instances/default/data/backups <目录>` 复制出来。
+- 备份与恢复：和宿主机安装一样用 `bin/pagentos backup`、`drill`、`restore`，不同的地方见下面"备份、恢复与迁移"的"Docker 部署"。Paperclip 另外每小时在数据卷里自动备份数据库（`/paperclip/instances/default/data/backups`），和数据卷在同一块盘上，代替不了 `backup`。
 - 停止与升级：`docker-compose stop` 停止；`docker-compose down` 删除容器，数据卷保留（不要加 `-v`）。升级时同时修改 compose 文件中的镜像版本和 `deploy/paperclip/package.json`（含 lockfile），先复制一份备份，再运行 `scripts/docker-setup.sh`（安装新 lockfile 对应的 Codex）和 `docker-compose up -d`。
 - 完全移除：`docker-compose down` 后，确认数据不再需要，再删除数据卷（`docker volume rm pagentos-paperclip-<用户名>-data`，会删除全部任务记录）和数据目录。
 
@@ -245,15 +245,26 @@ bin/pagentos restore /Volumes/Backup/pagentos/pagentos-<时间> [--data-dir DIR]
   - 备份来自更新版本的 Paperclip 时拒绝执行。
   - 恢复后把 `config.json` 里的路径改成新数据目录的，并在 `.runtime/pagentos.env` 里记下数据目录、地址和公司。
 
+### Docker 部署（开发机）
+
+命令和备份的内容与宿主机安装相同，`manifest.json` 里记着 `"deployment": "docker"`（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。宿主机跑不了 Node 24，数据库脚本 `scripts/paperclip-db.mjs` 在官方镜像里运行：镜像里的 `@paperclipai/db` 是 TypeScript 源码，由镜像自带的 tsx 加载。不同的地方：
+
+- backup：Paperclip 的容器要在运行。数据库在容器里备份（`docker exec`，备份文件用 `docker cp` 取出，容器里不留下文件）；实例文件在容器里用 tar 读出，因为数据卷在宿主机上属于 root。容器的配置全在环境变量里，实例目录里没有 `config.json`；签名密钥在 `deploy/docker/paperclip.env`，备份把它们作为实例文件里的 `.env` 保存，和宿主机安装的位置一样。`--hermes` 在 Hermes 的容器里运行 `hermes backup`（容器要在运行）。
+- drill：在固定版本镜像的一次性容器里恢复数据库（没有网络，用完删除），不碰运行中的容器。
+- restore：在还没有 Paperclip 容器和数据卷的机器上，新建数据卷，用一次性容器恢复数据库、解开实例文件（不含 `config.json` 和 `.env`）；签名密钥写回 `deploy/docker/paperclip.env`，`docker-setup.sh` 刚生成的那份保留为 `paperclip.env.bak-<时间>`；仓库和 `pagentos.yaml` 放进数据目录。失败时删除新建的数据卷和本次创建的文件。
+- `bin/pagentos` 直接调用 docker，不经过 sudo：当前用户要在 docker 组里。
+- 只能恢复到同一种部署：Mac 的备份不能恢复到开发机，反过来也不行，restore 会拒绝（[#42](https://github.com/GGGxie/PAgentOS/issues/42)）。
+- 在同一台机器上恢复到另一套部署（例如验证备份）时，旧的数据目录还在，apply 会拒绝改绑项目的仓库路径（见"常见问题"）。在新机器上旧路径不存在，apply 自动改绑。
+
 迁移到另一台机器：
 
 1. 旧机器上，确认没有代理在工作，worktree 里要保留的改动已经提交：`bin/pagentos backup --to <私有目录> --hermes`，然后 `bin/pagentos drill <备份>`。
 2. 新机器上，`git clone` 本仓库，再运行 `scripts/setup.sh --restore <备份>`。它会：
-   - 恢复备份，启动 Paperclip。
+   - 恢复备份（Docker 部署在第一次创建容器之前恢复到新的数据卷），启动 Paperclip。
    - 请你用旧机器上的账号登录并批准 board key。
    - 运行 apply，把项目、codex 路径和托管指令绑定到新路径。
-   - 询问后 `hermes import` 备份里的 Hermes。
-3. 停止旧机器上的 Paperclip（`scripts/paperclip.sh stop`）和 Hermes gateway。两台机器不能同时处理同一批任务；同一份 MCP 刷新令牌被两边使用时，Paperclip 会吊销整个授权，需要重新 `hermes mcp login`。
+   - 询问后 `hermes import` 备份里的 Hermes（Docker 部署先把备份复制进 Hermes 的容器）。
+3. 停止旧机器上的 Paperclip（宿主机安装 `scripts/paperclip.sh stop`，Docker 部署在 `deploy/docker` 里 `docker-compose stop`）和 Hermes gateway。两台机器不能同时处理同一批任务；同一份 MCP 刷新令牌被两边使用时，Paperclip 会吊销整个授权，需要重新 `hermes mcp login`。
 
 ## 测试用的临时实例
 
@@ -320,6 +331,8 @@ uv run python scripts/it-instance.py stop DIR   # 删除容器和 DIR
 | backup 报 `agent run(s) are queued, running or waiting to retry` | 有代理在工作，或有运行在等自动重试 | 等它们结束，或在 Paperclip 里暂停代理 |
 | backup 报 `database is not running` | Paperclip 没有运行 | `scripts/paperclip.sh start` |
 | restore 报 `these exist` | 目标数据目录里已有实例或同名仓库 | 换一个数据目录（`--data-dir`），或者先把它们挪走 |
+| Docker 部署的 restore 报 `these exist: the container …` 或 `the Docker volume …` | 这台机器上已经有这套 Paperclip | 确认它的数据不再需要后，在 `deploy/docker` 里 `docker-compose down -v`（会删除数据卷），再恢复；或者设置 `PAGENTOS_DOCKER_NAME` 等变量恢复成另一套 |
+| restore 报 `restoring it into the … deployment is not supported yet` | 备份来自另一种部署（Mac 的宿主机安装和开发机的 Docker 部署之间） | 还不支持（[#42](https://github.com/GGGxie/PAgentOS/issues/42)） |
 | 任务停在 `in_review`，QA Reviewer 一直没有运行 | Paperclip 在交接时没有唤醒 QA（[#43](https://github.com/GGGxie/PAgentOS/issues/43)） | 等 Codex Engineer 安排的 monitor（转到 `in_review` 后 10 分钟）；等不及时在任务上写一条评论，评论会唤醒 QA。界面上的 Retry 在这种情况下不起作用 |
 | 任务刚建好或刚被退回就变成 `blocked`，系统评论说 "the original assignee is not invokable" | 负责的代理被暂停了（paused） | 恢复代理后它不会自己开始：在任务上写一条评论（或让 Hermes 补充一句），评论会唤醒它（2026-12-31 实测） |
 | 代理运行失败：`Agent token did not verify` | Paperclip 进程环境里有指向别处的 `PAPERCLIP_API_URL` | 用 `scripts/paperclip.sh` 启动（会清除这个变量） |

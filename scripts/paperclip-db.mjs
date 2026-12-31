@@ -10,6 +10,12 @@
 // 不用 paperclipai db:backup 命令：它只读实例配置里的端口；配置的端口被占用时服务器会换到下一个空闲端口，
 // db:backup 就会连到别的实例并备份它的数据库（2026-12-01 实测）。这里从 postmaster.pid 读实际端口，并确认它属于
 // 本实例的数据目录。
+//
+// 两种运行方式：
+// - 宿主机安装：用本仓库安装的 Node 和 deploy/paperclip/node_modules 里构建好的 @paperclipai/db（dist）。
+// - Docker 部署（#42）：开发机的宿主机跑不了 Node 24，bin/pagentos 用 docker exec / docker run 在官方镜像里运行
+//   本脚本（从 stdin 读入），PAGENTOS_PAPERCLIP_DB=/app/packages/db。镜像里的 @paperclipai/db 是源码（src/*.ts），
+//   由 node --import tsx 加载（tsx 是镜像里这个包自己的依赖）。
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -18,14 +24,15 @@ import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const MODULES = path.join(ROOT, "deploy", "paperclip", "node_modules");
-const load = (rel) => import(pathToFileURL(path.join(MODULES, rel)).href);
+const DB_PACKAGE = process.env.PAGENTOS_PAPERCLIP_DB || path.join(
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), "deploy", "paperclip", "node_modules", "@paperclipai", "db");
+const DB_ENTRY = ["dist/index.js", "src/index.ts"].map((rel) => path.join(DB_PACKAGE, rel)).find((p) => fs.existsSync(p));
+if (!DB_ENTRY) throw new Error(`no @paperclipai/db at ${DB_PACKAGE} (neither dist/index.js nor src/index.ts)`);
 // embedded-postgres 和 postgres 按 @paperclipai/db 自己的位置解析，和 Node 在这个包里 require 它们时找到的是同一份：
 // 2026.1117.0 装在 node_modules 顶层；2026.12 起的版本把它们打包在 @paperclipai/db/node_modules 里（bundleDependencies）
-const fromDb = createRequire(path.join(MODULES, "@paperclipai", "db", "package.json"));
+const fromDb = createRequire(path.join(DB_PACKAGE, "package.json"));
 const loadFromDb = (name) => import(pathToFileURL(fromDb.resolve(name)).href);
-const { runDatabaseBackup, runDatabaseRestore } = await load("@paperclipai/db/dist/index.js");
+const { runDatabaseBackup, runDatabaseRestore } = await import(pathToFileURL(DB_ENTRY).href);
 const { default: EmbeddedPostgres } = await loadFromDb("embedded-postgres");
 const { default: postgres } = await loadFromDb("postgres");
 
@@ -64,17 +71,24 @@ function alive(pid) {
   }
 }
 
-// 运行中实例的数据库连接：数据目录来自实例配置，端口来自 postmaster.pid
+// 运行中实例的数据库连接：数据目录来自实例配置，端口来自 postmaster.pid。
+// Docker 部署的配置全在环境变量里，实例目录没有 config.json，内嵌 PostgreSQL 在默认位置 <实例目录>/db
 function runningConnection(instanceDir) {
   const configFile = path.join(instanceDir, "config.json");
-  if (!fs.existsSync(configFile)) fail(`no Paperclip instance at ${instanceDir} (missing config.json)`);
-  const database = JSON.parse(fs.readFileSync(configFile, "utf8")).database ?? {};
-  if (database.mode !== "embedded-postgres") fail(`database mode ${database.mode} is not supported: only the embedded PostgreSQL`);
-  const dbDir = database.embeddedPostgresDataDir;
+  let dbDir;
+  if (fs.existsSync(configFile)) {
+    const database = JSON.parse(fs.readFileSync(configFile, "utf8")).database ?? {};
+    if (database.mode !== "embedded-postgres") fail(`database mode ${database.mode} is not supported: only the embedded PostgreSQL`);
+    dbDir = database.embeddedPostgresDataDir;
+  } else if (fs.existsSync(path.join(instanceDir, "db", "PG_VERSION"))) {
+    dbDir = path.join(instanceDir, "db");
+  } else {
+    fail(`no Paperclip instance at ${instanceDir} (missing config.json)`);
+  }
   const pidFile = path.join(dbDir, "postmaster.pid");
-  if (!fs.existsSync(pidFile)) fail(`Paperclip's database is not running (no ${pidFile}): start Paperclip first (scripts/paperclip.sh start)`);
+  if (!fs.existsSync(pidFile)) fail(`Paperclip's database is not running (no ${pidFile}): start Paperclip first`);
   const [pid, dataDir, , port, , , , status] = fs.readFileSync(pidFile, "utf8").split("\n").map((s) => s.trim());
-  if (!alive(Number(pid))) fail(`stale ${pidFile} (process ${pid} is gone): start Paperclip first (scripts/paperclip.sh start)`);
+  if (!alive(Number(pid))) fail(`stale ${pidFile} (process ${pid} is gone): start Paperclip first`);
   if (fs.realpathSync(dataDir) !== fs.realpathSync(dbDir)) fail(`${pidFile} belongs to ${dataDir}, not ${dbDir}`);
   if (!/^\d+$/.test(port)) fail(`no port in ${pidFile}`);
   if (status && status !== "ready") fail(`Paperclip's database is ${status}, not ready: try again in a moment`);
@@ -114,6 +128,8 @@ async function backup(instanceDir, outDir) {
 async function restoreInto(backupFile, dbDir, { user, password, persistent }) {
   if (!fs.existsSync(backupFile)) fail(`backup file ${backupFile} does not exist`);
   if (fs.existsSync(dbDir) && fs.readdirSync(dbDir).length > 0) fail(`${dbDir} is not empty: refusing to restore over a database`);
+  // Docker 部署恢复到新数据卷时，实例目录还不存在
+  fs.mkdirSync(path.dirname(dbDir), { recursive: true, mode: 0o700 });
   const port = await freePort();
   const pg = new EmbeddedPostgres({
     databaseDir: dbDir, user, password, port, persistent, initdbFlags: INITDB_FLAGS, onLog: () => {}, onError: () => {},

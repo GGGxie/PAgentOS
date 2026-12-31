@@ -5,8 +5,8 @@
 #
 #   --yes                    不询问，按默认的"是"执行（认领管理员、批准 board key、批准 MCP 连接仍要在浏览器里完成）
 #   --skip-hermes            只部署 Paperclip，不碰 Hermes
-#   --restore BACKUP         先把 bin/pagentos backup 生成的备份恢复到数据目录（只用于宿主机安装，数据目录里还没有
-#                            实例时）；备份里有 Hermes 时询问是否 hermes import
+#   --restore BACKUP         先恢复 bin/pagentos backup 生成的备份：宿主机安装在数据目录里还没有实例时，Docker 部署在
+#                            还没有容器和数据卷时；备份要来自同一种部署。备份里有 Hermes 时询问是否 hermes import
 #   --codex-api-key-file F   模型网关的 key（权限 600），交给 bin/pagentos apply；只在第一次或轮换时需要
 #   --isolation container    Docker 部署选了 ADR-0007 的方案 B 时
 #
@@ -114,9 +114,13 @@ case "$(uname -s)" in
     fi
     ;;
   Linux)
-    [ -z "$RESTORE" ] || die "--restore is not supported for the Docker deployment yet (https://github.com/GGGxie/PAgentOS/issues/42)"
     step "2. Paperclip (Docker deployment)"
-    "$ROOT/scripts/docker-setup.sh" >&2
+    # --restore：测试仓库来自备份（恢复不覆盖已有的仓库），恢复之后再补
+    if [ -n "$RESTORE" ]; then
+      PAGENTOS_SKIP_SAMPLE_REPO=1 "$ROOT/scripts/docker-setup.sh" >&2
+    else
+      "$ROOT/scripts/docker-setup.sh" >&2
+    fi
     COMPOSE_ENV="$ROOT/deploy/docker/.env"
     PORT="$(sed -n 's/^PAGENTOS_PORT=//p' "$COMPOSE_ENV")"
     DATA="$(sed -n 's/^PAGENTOS_DATA_DIR=//p' "$COMPOSE_ENV")"
@@ -126,6 +130,18 @@ case "$(uname -s)" in
     SUDO=""
     docker info >/dev/null 2>&1 || SUDO="sudo"
     as_docker_user() { if [ -n "$SUDO" ]; then sudo "$@"; else "$@"; fi; }
+    if [ -n "$RESTORE" ]; then
+      # 恢复到新的数据卷，在第一次创建容器之前（#42）。bin/pagentos 直接调用 docker，不经过 sudo
+      [ -z "$SUDO" ] || die "--restore needs docker without sudo (bin/pagentos runs docker itself): add $(id -un) to the docker group"
+      if docker container inspect "$CONTAINER" >/dev/null 2>&1 || docker volume inspect "$CONTAINER-data" >/dev/null 2>&1; then
+        note "restore skipped: this machine already has the Paperclip container $CONTAINER or its volume $CONTAINER-data."
+        note "To restore into this deployment, remove both first (docker-compose down -v deletes its data: only when it is not needed)."
+      else
+        note "restoring $RESTORE into a new Docker volume $CONTAINER-data"
+        "$PAGENTOS" restore "$RESTORE" | show repos counts signing_secrets
+      fi
+      PAGENTOS_REPO_PATH="$DATA/repos/sample-app" "$ROOT/scripts/make-sample-repo.sh" >&2
+    fi
     if [ -n "$(health_field status)" ]; then
       note "Paperclip answers at $URL"
     else
@@ -230,7 +246,14 @@ else
     # 每次带 --restore 都询问：上一次运行可能在恢复之后、导入之前就停了
     if [ -n "$RESTORE" ] && [ -f "$RESTORE/hermes-backup.zip" ] \
       && confirm "Import the Hermes backup into $HERMES_DIR (memory, sessions, skills; Hermes asks before overwriting files)?"; then
-      "$H" import "$RESTORE/hermes-backup.zip"
+      if [ -n "${CONTAINER:-}" ]; then
+        # 容器里只看得到 Hermes 主目录：先把备份复制进去。-a 保留文件属主（宿主机用户，也就是容器里的 hermes 用户）
+        as_docker_user docker cp -a "$RESTORE/hermes-backup.zip" "$HERMES_CONTAINER:/tmp/hermes-backup.zip"
+        "$H" import /tmp/hermes-backup.zip
+        as_docker_user docker exec "$HERMES_CONTAINER" rm -f /tmp/hermes-backup.zip
+      else
+        "$H" import "$RESTORE/hermes-backup.zip"
+      fi
     fi
     # || true：hermes-config 失败时退出码非 0，set -e 会在这里直接退出，下面的 die 就打印不出原因
     CHANGED="$("$PAGENTOS" hermes-config --url "$URL" --hermes-home "$HERMES_DIR" --dry-run | "$PY" -c 'import json,sys; r=json.load(sys.stdin); print(r.get("changed") if r.get("ok") else "error: " + str((r.get("error") or {}).get("message")))' || true)"

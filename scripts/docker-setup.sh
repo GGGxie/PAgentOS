@@ -19,6 +19,7 @@
 #   PAGENTOS_DOCKER_NAME       容器、数据卷和 Compose 项目名里的名字，默认是用户名。同一个用户在这台机器上再起一套
 #                              （例如在临时克隆里验证部署）时换一个，否则会用上正式部署的容器和数据卷
 #   PAGENTOS_HERMES_HOME       deploy/hermes 的 Hermes 主目录，默认 $HERMES_HOME 或 ~/.hermes
+#   PAGENTOS_SKIP_SAMPLE_REPO  为 1 时不建测试仓库（setup.sh --restore 用：仓库来自备份）
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -63,7 +64,10 @@ mkdir -p "$DATA/bin" "$DATA/repos" "$DATA/worktrees"
 DATA="$(cd "$DATA" && pwd -P)"
 chmod 700 "$DATA"
 "$PY" "$ROOT/scripts/fetch-codex.py" "$DATA"
-PAGENTOS_REPO_PATH="$DATA/repos/sample-app" "$ROOT/scripts/make-sample-repo.sh"
+# 恢复备份时（setup.sh --restore）测试仓库来自备份：恢复不覆盖已有的仓库，所以先不建，恢复之后再补
+if [ "${PAGENTOS_SKIP_SAMPLE_REPO:-0}" != 1 ]; then
+  PAGENTOS_REPO_PATH="$DATA/repos/sample-app" "$ROOT/scripts/make-sample-repo.sh"
+fi
 # board key 写在 .runtime/pagentos.env，只给本用户读
 mkdir -p "$ROOT/.runtime"
 chmod 700 "$ROOT/.runtime"

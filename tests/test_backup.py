@@ -177,15 +177,6 @@ def test_a_backup_during_which_paperclip_changed_is_removed(root, data, tmp_path
     assert list((tmp_path / "backups").iterdir()) == []
 
 
-def test_backup_and_restore_refuse_the_docker_deployment(root, data, tmp_path):
-    (root / "deploy" / "docker").mkdir(parents=True)
-    (root / "deploy" / "docker" / ".env").write_text(f"PAGENTOS_DATA_DIR={data}\n")
-    with pytest.raises(ConfigError, match="issues/42"):
-        run_backup(root, data, tmp_path / "backups")
-    with pytest.raises(ConfigError, match="issues/42"):
-        bk.restore(root, tmp_path / "nothing", tmp_path / "new", helper=FakeHelper())
-
-
 def test_backup_with_hermes_runs_hermes_backup(root, data, tmp_path, monkeypatch):
     monkeypatch.setattr(bk.shutil, "which", lambda name: "/opt/hermes/bin/hermes" if name == "hermes" else None)
     calls = []
@@ -355,6 +346,313 @@ def test_drill_fails_on_a_damaged_repository(root, data, tmp_path):
     out = Path(run_backup(root, data, tmp_path / "backups")["backup"])
     report = bk.drill(root, out, helper=FakeHelper())
     assert report["ok"] is False and report["archives"]["repos"][0]["ok"] is False
+
+
+# -- Docker deployment ----------------------------------------------------------------------------
+
+CONTAINER, HERMES_CONTAINER = "pagentos-paperclip-test", "pagentos-hermes-test"
+VOLUME = f"{CONTAINER}-data"
+SECRETS = {"BETTER_AUTH_SECRET": "auth", "PAPERCLIP_TOOL_ACTION_SIGNING_SECRET": "tool", "PAPERCLIP_AGENT_JWT_SECRET": "jwt"}
+
+
+class FakeDocker:
+    """Answers the docker commands of pagentos.backup.Docker. The volume is a directory; files inside containers
+    are kept in a dict; scripts/paperclip-db.mjs answers like FakeHelper."""
+
+    def __init__(self, volume_dir: Path, *, running: bool = True, volume: bool = True, hermes: bool = True):
+        self.volume_dir = volume_dir  # what the Docker volume holds (/paperclip in the container)
+        self.running, self.volume, self.hermes = running, volume, hermes
+        self.container = running
+        self.files: dict[str, bytes] = {}  # paths inside containers
+        self.db = FakeHelper()
+        self.calls: list[list[str]] = []
+        self.inputs: dict[int, Any] = {}
+
+    def __call__(self, argv: list[str], **kw: Any) -> bk.subprocess.CompletedProcess:
+        assert argv[0] == "docker"
+        args = argv[1:]
+        self.calls.append(args)
+        text = kw.get("text", False)
+
+        def done(rc: int = 0, out: str = "", err: str = "") -> bk.subprocess.CompletedProcess:
+            return bk.subprocess.CompletedProcess(argv, rc, out if text else out.encode(), err if text else err.encode())
+
+        if args[0] == "inspect":
+            name = args[-1]
+            up = self.running if name == CONTAINER else self.hermes if name == HERMES_CONTAINER else False
+            return done(0, "true\n" if up else "false\n") if name in (CONTAINER, HERMES_CONTAINER) else done(1, err="No such object")
+        if args[:2] == ["container", "inspect"]:
+            return done(0 if self.container else 1)
+        if args[:2] == ["volume", "inspect"]:
+            return done(0 if self.volume else 1)
+        if args[:2] == ["volume", "create"]:
+            assert not self.volume
+            self.volume = True
+            return done(0, VOLUME)
+        if args[:2] == ["volume", "rm"]:
+            self.volume = False
+            return done(0)
+        if args[0] == "cp":
+            container_path, dest = args[1].split(":", 1)[1], Path(args[2])
+            dest.write_bytes(self.files[container_path])
+            return done(0)
+        if args[0] == "exec":
+            return self._exec(args[1:], kw, done)
+        if args[0] == "run":
+            return self._run(args[1:], kw, done)
+        raise AssertionError(f"unexpected docker command {args}")
+
+    def _helper(self, rest: list[str], kw: dict[str, Any], done: Any, prefix: str = "") -> bk.subprocess.CompletedProcess:
+        i = rest.index("-")
+        assert rest[i - 4:i] == ["node", "--import", "tsx", "--input-type=module"]
+        assert "runDatabaseRestore" in kw["input"]  # the script comes on stdin
+        args = rest[i + 1:]
+        if args[0] == "backup":
+            path = f"{args[2]}/paperclip-20261231-000000.sql.gz"
+            self.files[path] = gzip.compress(b"-- Paperclip database backup\n")
+            return done(0, prefix + json.dumps({"ok": True, "backupFile": path, "sizeBytes": 30}) + "\n")
+        if args[0] == "restore":
+            assert args[2] == f"{bk.DOCKER_INSTANCE}/db"
+            db = self.volume_dir / "instances" / "default" / "db"
+            db.parent.mkdir(parents=True, exist_ok=True)
+            args = ["restore", f"/x/{DB_FILE}", str(db)]
+        if args[0] == "drill":
+            args = ["drill", f"/x/{DB_FILE}"]
+        return done(0, prefix + json.dumps(self.db(args)) + "\n")
+
+    def _exec(self, rest: list[str], kw: dict[str, Any], done: Any) -> bk.subprocess.CompletedProcess:
+        if rest[0] == "-i":  # scripts/paperclip-db.mjs
+            assert rest[:6] == ["-i", "-u", "node", "-w", bk.DOCKER_DB_PACKAGE, "-e"] and CONTAINER in rest
+            return self._helper(rest, kw, done)
+        if "tar" in rest:
+            assert rest[:3] == ["-u", "node", CONTAINER]
+            excluded = {a.removeprefix("--exclude=./") for a in rest if a.startswith("--exclude=")}
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+                base = self.volume_dir / "instances" / "default"
+                tar.add(base, arcname=".", filter=lambda i: None if any(
+                    i.name.removeprefix("./") == x or i.name.removeprefix("./").startswith(x + "/") for x in excluded) else i)
+            kw["stdout"].write(buf.getvalue())
+            return done(0)
+        if rest[:2] == [HERMES_CONTAINER, "hermes"]:
+            assert rest[2:4] == ["backup", "-o"] and rest[5:] == ["-k", "0"]
+            self.files[rest[4]] = b"PK\x05\x06" + b"\x00" * 18  # an empty zip archive
+            return done(0)
+        if rest[1] == "rm":
+            for path in [p for p in self.files if p.startswith(rest[-1])]:
+                del self.files[path]
+            return done(0)
+        raise AssertionError(f"unexpected docker exec {rest}")
+
+    def _run(self, rest: list[str], kw: dict[str, Any], done: Any) -> bk.subprocess.CompletedProcess:
+        assert rest[:4] == ["--rm", "-i", "--network", "none"]
+        image = next(a for a in rest if a.startswith("ghcr.io/paperclipai/paperclip:"))
+        command = rest[rest.index(image) + 1:]
+        assert command[:4] == list(bk.DOCKER_IMAGE_ENTRYPOINT)
+        mounts = [rest[i + 1] for i, a in enumerate(rest[:rest.index(image)]) if a == "-v"]
+        self.inputs[len(self.calls) - 1] = mounts
+        if "node" in command:
+            return self._helper(command, kw, done, prefix="docker-entrypoint.sh: starting app as node\n")
+        if command[4] == "tar":
+            assert f"{VOLUME}:/paperclip" in mounts and command[5:] == ["-C", bk.DOCKER_INSTANCE, "-xzf", "-", "--no-same-owner"]
+            with tarfile.open(fileobj=kw["stdin"], mode="r:gz") as tar:
+                tar.extractall(self.volume_dir / "instances" / "default", filter="tar")
+            return done(0)
+        raise AssertionError(f"unexpected docker run {rest}")
+
+
+@pytest.fixture
+def docker_root(root: Path, tmp_path: Path) -> Path:
+    """A checkout of the Docker deployment: deploy/docker/.env and paperclip.env as scripts/docker-setup.sh writes them."""
+    data_dir = (tmp_path / "data").resolve()
+    deploy = root / "deploy" / "docker"
+    deploy.mkdir(parents=True)
+    for name in ("docker-compose.yml", "pagentos-entrypoint.sh"):
+        shutil.copy(REAL_ROOT / "deploy" / "docker" / name, deploy / name)
+    (deploy / ".env").write_text(f"COMPOSE_PROJECT_NAME=pagentos_test\nPAGENTOS_CONTAINER={CONTAINER}\nPAGENTOS_PORT=3155\n"
+                                 f"PAGENTOS_UID=1206\nPAGENTOS_GID=1206\nPAGENTOS_DATA_DIR={data_dir}\n")
+    (deploy / "paperclip.env").write_text("# secrets\n" + "".join(f"{k}={v}\n" for k, v in SECRETS.items()))
+    (root / "deploy" / "hermes").mkdir()
+    (root / "deploy" / "hermes" / ".env").write_text(f"PAGENTOS_HERMES_CONTAINER={HERMES_CONTAINER}\n")
+    (root / "scripts").mkdir()
+    shutil.copy(REAL_ROOT / "scripts" / "paperclip-db.mjs", root / "scripts" / "paperclip-db.mjs")
+    return root
+
+
+@pytest.fixture
+def volume(tmp_path: Path) -> Path:
+    """What the Docker volume of the deployment holds: no config.json and no .env, the database at db/."""
+    vol = tmp_path / "volume"
+    inst = vol / "instances" / "default"
+    for sub in ("db", "locks", "data/backups", "data/run-logs", "secrets", "companies/c1/agents/a1/instructions"):
+        (inst / sub).mkdir(parents=True)
+    (inst / "secrets" / "master.key").write_text("master-key-bytes")
+    (inst / "companies/c1/agents/a1/instructions/AGENTS.md").write_text("# Codex Engineer\n")
+    (inst / "db" / "PG_VERSION").write_text("18\n")
+    (inst / "data" / "backups" / "paperclip-old.sql.gz").write_text("automatic backup")
+    (inst / "data" / "run-logs" / "run.log").write_text("log")
+    return vol
+
+
+def docker_data(data: Path) -> Path:
+    """The data directory of the Docker deployment: no Paperclip instance in it."""
+    shutil.rmtree(data / "paperclip")
+    return data
+
+
+def test_docker_backup_reads_the_instance_in_the_container(docker_root, data, volume, tmp_path):
+    fake = FakeDocker(volume)
+    dep = bk.Docker(docker_root, docker_data(data), run=fake)
+    result = bk.backup(docker_root, data, tmp_path / "backups", company_id="co1", dep=dep)
+    out = Path(result["backup"])
+    assert result["deployment"] == "docker" and "warnings" not in result
+    assert sorted(p.name for p in out.iterdir()) == sorted([DB_FILE, INSTANCE_FILE, REPOS_FILE, "pagentos.yaml", MANIFEST])
+    assert all(p.stat().st_mode & 0o777 == 0o600 for p in out.iterdir())
+    manifest = bk.verify_backup(out)
+    assert manifest["deployment"] == "docker" and manifest["counts"] == COUNTS
+    assert manifest["source"] == {"data_dir": str(data), "instance_dir": "/paperclip/instances/default",
+                                  "container": CONTAINER, "volume": VOLUME, "company_id": "co1"}
+    assert gzip.decompress((out / DB_FILE).read_bytes()).startswith(b"-- Paperclip database backup")
+    # the instance as a host install names it, with the signing secrets of deploy/docker/paperclip.env as .env
+    names = tar_names(out / INSTANCE_FILE)
+    assert {".env", "secrets/master.key", "companies/c1/agents/a1/instructions/AGENTS.md", "data/run-logs/run.log"} <= names
+    assert not {n for n in names if n.startswith(("./", "db", "locks", "data/backups"))} and "." not in names
+    with tarfile.open(out / INSTANCE_FILE, "r:gz") as tar:
+        env = tar.getmember(".env")
+        assert env.mode == 0o600
+        assert tar.extractfile(env).read().decode() == "".join(f"{k}={v}\n" for k, v in SECRETS.items())
+    # the database helper ran in the running container, the dump left nothing behind there
+    helper_calls = [c for c in fake.calls if c[:2] == ["exec", "-i"]]
+    assert [c[c.index("-") + 1] for c in helper_calls] == ["stats", "backup", "stats"]
+    assert fake.files == {} and not [c for c in fake.calls if c[0] == "run"]
+    assert "agent/PER-1" in git(data / "repos" / "sample-app", "branch", "--list")
+
+
+def test_docker_backup_with_hermes_uses_the_hermes_container(docker_root, data, volume, tmp_path):
+    fake = FakeDocker(volume)
+    dep = bk.Docker(docker_root, docker_data(data), run=fake)
+    out = Path(bk.backup(docker_root, data, tmp_path / "backups", hermes=True, dep=dep)["backup"])
+    assert bk.HERMES_FILE in bk.verify_backup(out)["files"]
+    hermes_calls = [c for c in fake.calls if c[0] in ("exec", "cp")
+                    and any(a == HERMES_CONTAINER or a.startswith(HERMES_CONTAINER + ":") for a in c)]
+    assert [c[0] for c in hermes_calls] == ["exec", "cp", "exec"]  # hermes backup, copy out, remove
+    assert fake.files == {}
+
+
+def test_docker_backup_with_hermes_needs_the_hermes_container(docker_root, data, volume, tmp_path, monkeypatch):
+    """bin/hermes on PATH would reach the container of another checkout: no fallback to a host hermes."""
+    monkeypatch.setattr(bk.shutil, "which", lambda name: pytest.fail("must not look for a host hermes"))
+    dep = bk.Docker(docker_root, docker_data(data), run=FakeDocker(volume, hermes=False))
+    with pytest.raises(ConfigError, match=f"{HERMES_CONTAINER} is not running"):
+        bk.backup(docker_root, data, tmp_path / "backups", hermes=True, dep=dep)
+    assert list((tmp_path / "backups").iterdir()) == []
+
+
+def test_docker_backup_needs_the_running_container(docker_root, data, volume, tmp_path):
+    dep = bk.Docker(docker_root, docker_data(data), run=FakeDocker(volume, running=False))
+    with pytest.raises(ConfigError, match=f"{CONTAINER} is not running"):
+        bk.backup(docker_root, data, tmp_path / "backups", dep=dep)
+    assert not (tmp_path / "backups").exists()
+
+
+def test_docker_drill_runs_in_a_one_off_container_without_network(docker_root, data, volume, tmp_path):
+    fake = FakeDocker(volume)
+    dep = bk.Docker(docker_root, docker_data(data), run=fake)
+    out = Path(bk.backup(docker_root, data, tmp_path / "backups", dep=dep)["backup"])
+    fake.calls.clear()
+    report = bk.drill(docker_root, out, dep=dep)
+    assert report["ok"] is True and report["deployment"] == "docker"
+    assert report["archives"]["instance"] == {"ok": True, "missing": []}
+    [run] = [i for i, c in enumerate(fake.calls) if c[0] == "run"]
+    assert f"{out / DB_FILE}:/pagentos-backup/{DB_FILE}:ro" in fake.inputs[run]
+    assert f"USER_UID=1206" in fake.calls[run] and "ghcr.io/paperclipai/paperclip:2026.1117.0" in fake.calls[run]
+    assert not [c for c in fake.calls if c[0] == "exec"]  # the running instance is not touched
+
+
+def docker_backup(docker_root: Path, data: Path, volume: Path, tmp_path: Path) -> Path:
+    dep = bk.Docker(docker_root, docker_data(data), run=FakeDocker(volume))
+    return Path(bk.backup(docker_root, data, tmp_path / "backups", company_id="co1", dep=dep)["backup"])
+
+
+def test_docker_restore_fills_a_new_volume(docker_root, data, volume, tmp_path):
+    out = docker_backup(docker_root, data, volume, tmp_path)
+    # the new machine: scripts/docker-setup.sh has written new signing secrets, the volume does not exist yet
+    new_volume = tmp_path / "new-volume"
+    fake = FakeDocker(new_volume, running=False, volume=False)
+    new_data = (tmp_path / "new-data").resolve()
+    (new_data / "repos").mkdir(parents=True)
+    secrets_file = docker_root / "deploy" / "docker" / "paperclip.env"
+    secrets_file.write_text("BETTER_AUTH_SECRET=new\nPAPERCLIP_TOOL_ACTION_SIGNING_SECRET=new\nPAPERCLIP_AGENT_JWT_SECRET=new\n")
+    dep = bk.Docker(docker_root, new_data, run=fake)
+    result = bk.restore(docker_root, out, new_data, dep=dep, now=bk.datetime(2026, 12, 31))
+
+    assert result["deployment"] == "docker" and result["volume"] == VOLUME and result["counts"] == COUNTS
+    assert result["api_url"] == "http://127.0.0.1:3155" and result["company_id"] == "co1"
+    create = next(c for c in fake.calls if c[:2] == ["volume", "create"])
+    assert "com.docker.compose.project=pagentostest" in create and "com.docker.compose.volume=" + VOLUME in create
+    restore_run = next(i for i, c in enumerate(fake.calls) if c[0] == "run" and "restore" in c)
+    assert f"{VOLUME}:/paperclip" in fake.inputs[restore_run]
+    assert fake.calls[restore_run][-1] == "/paperclip/instances/default/db"
+    inst = new_volume / "instances" / "default"
+    assert (inst / "secrets" / "master.key").read_text() == "master-key-bytes"
+    assert (inst / "companies/c1/agents/a1/instructions/AGENTS.md").exists()
+    assert not (inst / ".env").exists() and not (inst / "config.json").exists()
+    # the old machine's signing secrets; the new ones are kept next to them
+    assert parse_env_file(secrets_file) == SECRETS and secrets_file.stat().st_mode & 0o777 == 0o600
+    assert result["signing_secrets"]["previous_kept_as"] == str(secrets_file.with_name("paperclip.env.bak-20261231-000000"))
+    assert "agent/PER-1" in git(new_data / "repos" / "sample-app", "branch", "--list")
+    assert (new_data / "pagentos.yaml").read_text() == "projects: []\n"
+    assert result["next_steps"][0] == "cd deploy/docker && docker-compose up -d"
+
+
+def test_docker_restore_never_overwrites(docker_root, data, volume, tmp_path):
+    out = docker_backup(docker_root, data, volume, tmp_path)
+    fake = FakeDocker(tmp_path / "other", running=False, volume=True)
+    new_data = (tmp_path / "new-data").resolve()
+    new_data.mkdir()
+    with pytest.raises(ConfigError, match=f"these exist: the Docker volume {VOLUME}"):
+        bk.restore(docker_root, out, new_data, dep=bk.Docker(docker_root, new_data, run=fake))
+    assert not [c for c in fake.calls if c[0] in ("run", "volume") and c[:2] != ["volume", "inspect"]]
+    assert list(new_data.iterdir()) == []
+
+
+def test_a_failed_docker_restore_removes_the_volume_it_created(docker_root, data, volume, tmp_path):
+    out = docker_backup(docker_root, data, volume, tmp_path)
+    fake = FakeDocker(tmp_path / "new-volume", running=False, volume=False)
+    fake.db.restored = {**COUNTS, "issues": 2}
+    new_data = (tmp_path / "new-data").resolve()
+    new_data.mkdir()
+    before = (docker_root / "deploy" / "docker" / "paperclip.env").read_text()
+    with pytest.raises(ConfigError, match="differs from the backup in issues"):
+        bk.restore(docker_root, out, new_data, dep=bk.Docker(docker_root, new_data, run=fake))
+    assert fake.volume is False and ["volume", "rm", VOLUME] in fake.calls
+    assert list(new_data.iterdir()) == []
+    assert (docker_root / "deploy" / "docker" / "paperclip.env").read_text() == before
+
+
+def test_restore_refuses_a_backup_of_the_other_deployment(root, docker_root, data, volume, tmp_path):
+    host_backup = Path(run_backup(root, data, tmp_path / "host-backups")["backup"])
+    with pytest.raises(ConfigError, match="from the host deployment.*not supported yet"):
+        bk.restore(docker_root, host_backup, tmp_path / "new", dep=bk.Docker(docker_root, tmp_path / "new",
+                                                                              run=FakeDocker(volume)))
+    docker = docker_backup(docker_root, data, volume, tmp_path)
+    with pytest.raises(ConfigError, match="from the docker deployment.*not supported yet"):
+        bk.restore(docker_root, docker, tmp_path / "new", helper=FakeHelper())
+
+
+def test_repack_instance_names_members_like_a_host_install(tmp_path):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        tar.addfile(tarfile.TarInfo("."))
+        for name, payload in (("./secrets/master.key", b"k"), ("./.env", b"OLD=1\n")):
+            info = tarfile.TarInfo(name)
+            info.size = len(payload)
+            tar.addfile(info, io.BytesIO(payload))
+    buf.seek(0)
+    bk.repack_instance(buf, tmp_path / "out.tar.gz", "NEW=1\n")
+    with tarfile.open(tmp_path / "out.tar.gz", "r:gz") as tar:
+        assert tar.getnames() == ["secrets/master.key", ".env"]
+        assert tar.extractfile(".env").read() == b"NEW=1\n"
 
 
 # -- command line ---------------------------------------------------------------------------------

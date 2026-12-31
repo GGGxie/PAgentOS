@@ -352,14 +352,15 @@ def build_parser() -> argparse.ArgumentParser:
     bl.set_defaults(func=cmd_board_login)
 
     b = sub.add_parser("backup", help="back up Paperclip (database and instance files), the data directory's repositories "
-                                      "and pagentos.yaml, optionally Hermes; Paperclip must be running (host install)")
+                                      "and pagentos.yaml, optionally Hermes; Paperclip must be running")
     b.add_argument("--to", required=True, metavar="DIR",
                    help="where to create pagentos-<time>/: a private place outside the checkout and the data directory")
     b.add_argument("--hermes", action="store_true", help="also run `hermes backup` (memory, sessions, skills and config of Hermes)")
     b.add_argument("--data-dir", help="data directory (default: the saved one, else ~/pagentos-data)")
     b.set_defaults(func=cmd_backup)
 
-    r = sub.add_parser("restore", help="restore a backup into a data directory without a Paperclip instance (a new machine)")
+    r = sub.add_parser("restore", help="restore a backup on a new machine: into a data directory without a Paperclip "
+                                       "instance (host install), or a new Docker volume before the container is created")
     r.add_argument("source", metavar="BACKUP", help="a pagentos-<time>/ directory written by backup")
     r.add_argument("--data-dir", help="data directory (default: the saved one, else ~/pagentos-data); saved")
     r.set_defaults(func=cmd_restore)

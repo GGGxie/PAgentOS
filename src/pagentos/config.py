@@ -101,10 +101,12 @@ def read_key_file(path: str | Path) -> str:
 
 def parse_env_file(path: Path) -> dict[str, str]:
     """Parse simple KEY=VALUE lines. No shell expansion, no export keyword."""
+    return parse_env_text(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def parse_env_text(text: str) -> dict[str, str]:
     values: dict[str, str] = {}
-    if not path.is_file():
-        return values
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
