@@ -161,7 +161,7 @@ bin/pagentos apply --codex-api-key-file <key 文件>   # 先写好 ~/pagentos-da
 - 仓库放在数据目录下：`git clone <地址> ~/pagentos-data/repos/<名称>`，再写进 `pagentos.yaml`。
 - board key 30 天过期；命令报 key 被拒绝时，重新运行 `bin/pagentos board-login`。
 - 备份与恢复：和宿主机安装一样用 `bin/pagentos backup`、`drill`、`restore`，不同的地方见下面"备份、恢复与迁移"的"Docker 部署"。Paperclip 另外每小时在数据卷里自动备份数据库（`/paperclip/instances/default/data/backups`），和数据卷在同一块盘上，代替不了 `backup`。
-- 停止与升级：`docker-compose stop` 停止；`docker-compose down` 删除容器，数据卷保留（不要加 `-v`）。升级时同时修改 compose 文件中的镜像版本和 `deploy/paperclip/package.json`（含 lockfile），先复制一份备份，再运行 `scripts/docker-setup.sh`（安装新 lockfile 对应的 Codex）和 `docker-compose up -d`。
+- 停止与升级：`docker-compose stop` 停止；`docker-compose down` 删除容器，数据卷保留（不要加 `-v`）。升级时同时修改 compose 文件中的镜像版本和 `deploy/paperclip/package.json`（含 lockfile），先 `bin/pagentos backup`，再运行 `scripts/docker-setup.sh`（安装新 lockfile 对应的 Codex）和 `docker-compose up -d`。新版本的服务器启动时自动执行数据库迁移，不询问。升级后数据库就是新版本的格式：backup 记下的是容器实际运行的版本（镜像里的 `PAPERCLIP_BUILD_VERSION`），不是 `package.json` 里的；restore 拒绝恢复比 compose 文件里固定的版本更新的备份。2026-12-31 在临时部署上从 2026.1117.0 原地升级到 2026.1221.0 实测，评估见 [#44](https://github.com/GGGxie/PAgentOS/issues/44)。
 - 完全移除：`docker-compose down` 后，确认数据不再需要，再删除数据卷（`docker volume rm pagentos-paperclip-<用户名>-data`，会删除全部任务记录）和数据目录。
 
 ### Hermes 的容器
@@ -328,7 +328,7 @@ uv run python scripts/it-instance.py stop DIR   # 删除容器和 DIR
 | `board-login` 报 `has no instance admin yet` | 实例还没有管理员 | 在浏览器里注册并认领实例 |
 | Hermes 调用 Paperclip 的工具失败，或 `hermes mcp test paperclip` 失败 | 没有登录；令牌被吊销（两台机器用了同一份令牌）；或 Paperclip 的端口变了 | `hermes mcp login paperclip --flow device`；端口变了时先运行 `bin/pagentos hermes-config` |
 | `hermes-config` 报 `does not offer the Assistant MCP connection` | 不是 authenticated 模式、没有 `PAPERCLIP_PUBLIC_URL`，或实验开关 `enablePublicMcp` 没开 | 用 `scripts/paperclip.sh` 启动，再运行 apply |
-| backup 报 `agent run(s) are queued, running or waiting to retry` | 有代理在工作，或有运行在等自动重试 | 等它们结束，或在 Paperclip 里暂停代理 |
+| backup 报 `agent run(s) are queued, running or waiting to retry` | 有代理在工作，或有运行在等自动重试；括号里列出是哪些代理的运行 | 等它们结束，或在 Paperclip 里取消这些运行。暂停的代理排着队的运行不会自己开始（输出里会写明，2026.1221.0 上遇到过），要恢复代理或取消运行 |
 | backup 报 `database is not running` | Paperclip 没有运行 | `scripts/paperclip.sh start` |
 | restore 报 `these exist` | 目标数据目录里已有实例或同名仓库 | 换一个数据目录（`--data-dir`），或者先把它们挪走 |
 | Docker 部署的 restore 报 `these exist: the container …` 或 `the Docker volume …` | 这台机器上已经有这套 Paperclip | 确认它的数据不再需要后，在 `deploy/docker` 里 `docker-compose down -v`（会删除数据卷），再恢复；或者设置 `PAGENTOS_DOCKER_NAME` 等变量恢复成另一套 |

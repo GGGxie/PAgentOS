@@ -109,6 +109,12 @@ def _version_key(version: str) -> tuple[int, ...]:
     return tuple(int(n) for n in re.findall(r"\d+", version))
 
 
+def _release(text: str | None) -> str | None:
+    """2026.1221.0 out of an image reference or a build version such as v2026.1221.0-0-gf5ed6c430."""
+    match = re.search(r"\d{4}\.\d{3,4}\.\d+", text or "")
+    return match.group(0) if match else None
+
+
 def _helper_result(proc: subprocess.CompletedProcess, command: str) -> dict[str, Any]:
     """The JSON document scripts/paperclip-db.mjs prints as its last line."""
     lines = (proc.stdout or "").strip().splitlines()
@@ -160,6 +166,10 @@ class Host:
 
     def source(self) -> dict[str, Any]:
         return {"data_dir": str(self.data_dir), "instance_dir": str(self.instance)}
+
+    def version(self) -> str:
+        """The Paperclip this checkout installs (scripts/paperclip.sh install, checked by check-install)."""
+        return paperclip_version(self.root)
 
     def require_instance(self) -> None:
         if not (self.instance / "config.json").is_file():
@@ -286,6 +296,25 @@ class Docker:
     def source(self) -> dict[str, Any]:
         return {"data_dir": str(self.data_dir), "instance_dir": self.instance, "container": self.container,
                 "volume": self.volume}
+
+    def _build_version(self, *target: str) -> str | None:
+        proc = self._docker([*target[:-1], "inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", target[-1]],
+                            what="docker inspect", check=False, text=True)
+        if proc.returncode != 0:
+            return None
+        build = next((line.partition("=")[2] for line in proc.stdout.splitlines()
+                      if line.startswith("PAPERCLIP_BUILD_VERSION=")), None)
+        return _release(build)
+
+    def version(self) -> str:
+        """The Paperclip that owns the data: the existing container's image, else the image docker-compose.yml pins.
+        Not deploy/paperclip/package.json: after the compose image alone was changed, the database already has the
+        newer schema (2026-12-31: an in-place upgrade to 2026.1221.0 with package.json still at 2026.1117.0)."""
+        version = (self._build_version("container", self.container) if self.container_exists() else None) \
+            or self._build_version("image", self.image) or _release(self.image)
+        if not version:
+            raise ConfigError(f"cannot tell the Paperclip version of {self.container} or {self.image}")
+        return version
 
     def require_instance(self) -> None:
         self.require_running()
@@ -563,6 +592,17 @@ def _hermes_backup(dest: Path, run: Callable[..., subprocess.CompletedProcess]) 
         raise ConfigError(f"hermes backup failed ({proc.returncode}): {detail}")
 
 
+def _active_runs_message(stats: dict[str, Any]) -> str:
+    details = stats.get("activeRunDetails") or []
+    listed = ", ".join(f"{d.get('agent') or 'an agent'} {d.get('status')}"
+                       + (" (agent paused)" if d.get("agentStatus") == "paused" else "") for d in details)
+    message = (f"{stats['activeRuns']} agent run(s) are queued, running or waiting to retry"
+               + (f" ({listed})" if listed else "") + ": back up when they have finished, or cancel them in Paperclip")
+    if any(d.get("status") == "queued" and d.get("agentStatus") == "paused" for d in details):
+        message += ". A queued run of a paused agent does not start until the agent is resumed"
+    return message
+
+
 def backup(root: Path, data_dir: Path, to: Path, *, company_id: str | None = None, hermes: bool = False,
            helper: Helper | None = None, dep: Host | Docker | None = None, run: Runner = subprocess.run,
            now: datetime | None = None) -> dict[str, Any]:
@@ -575,8 +615,7 @@ def backup(root: Path, data_dir: Path, to: Path, *, company_id: str | None = Non
     dep.require_instance()
     before = dep.stats()
     if before["activeRuns"]:
-        raise ConfigError(f"{before['activeRuns']} agent run(s) are queued, running or waiting to retry: back up when they "
-                          "have finished (or pause the agents in Paperclip)")
+        raise ConfigError(_active_runs_message(before))
     stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
     to.mkdir(parents=True, exist_ok=True)
     out = to / f"pagentos-{stamp}"
@@ -603,7 +642,7 @@ def backup(root: Path, data_dir: Path, to: Path, *, company_id: str | None = Non
             "format": FORMAT,
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "pagentos_version": __version__,
-            "paperclip_version": paperclip_version(root),
+            "paperclip_version": dep.version(),
             "deployment": dep.kind,
             "source": {**dep.source(), "company_id": company_id},
             "counts": before["counts"],
@@ -735,11 +774,12 @@ def restore(root: Path, source: Path, data_dir: Path, *, helper: Helper | None =
     """Restore a backup into a data directory without a Paperclip instance. Nothing that exists is overwritten."""
     source = source.expanduser().resolve()
     manifest = verify_backup(source)
-    installed = paperclip_version(root)
+    dep = dep or deployment(root, data_dir, helper)
+    installed = dep.version()
     if _version_key(manifest.get("paperclip_version", "")) > _version_key(installed):
         raise ConfigError(f"the backup comes from Paperclip {manifest['paperclip_version']}, newer than the installed "
-                          f"{installed}: update this checkout (git pull, scripts/paperclip.sh install) first")
-    dep = dep or deployment(root, data_dir, helper)
+                          f"{installed}: update this checkout first (git pull; scripts/paperclip.sh install on a host "
+                          "install)")
     kind = _source_deployment(manifest)
     if kind != dep.kind:
         raise ConfigError(f"this backup comes from the {kind} deployment, and restoring it into the {dep.kind} deployment is "

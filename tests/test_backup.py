@@ -28,9 +28,11 @@ COUNTS = {"companies": 1, "agents": 2, "projects": 1, "issues": 3, "issue_commen
 class FakeHelper:
     """Answers like scripts/paperclip-db.mjs."""
 
-    def __init__(self, counts: dict[str, int] | None = None, active_runs: int = 0):
+    def __init__(self, counts: dict[str, int] | None = None, active_runs: int = 0,
+                 run_details: list[dict[str, str]] | None = None):
         self.counts = dict(counts or COUNTS)
         self.active_runs = active_runs
+        self.run_details = run_details or []
         self.stats_after: dict[str, int] | None = None  # counts of the second stats call
         self.restored: dict[str, int] | None = None
         self.calls: list[list[str]] = []
@@ -41,7 +43,7 @@ class FakeHelper:
         if command == "stats":
             second = sum(1 for c in self.calls if c[0] == "stats") > 1
             counts = self.stats_after if second and self.stats_after is not None else self.counts
-            return {"ok": True, "counts": dict(counts), "activeRuns": self.active_runs}
+            return {"ok": True, "counts": dict(counts), "activeRuns": self.active_runs, "activeRunDetails": self.run_details}
         if command == "backup":
             out = Path(args[2])
             out.mkdir(parents=True)
@@ -167,6 +169,17 @@ def test_backup_refuses_while_agents_run(root, data, tmp_path):
         run_backup(root, data, tmp_path / "backups", helper)
     assert [c[0] for c in helper.calls] == ["stats"]
     assert not (tmp_path / "backups").exists()
+
+
+def test_the_refusal_names_the_runs_and_a_queued_run_of_a_paused_agent(root, data, tmp_path):
+    """2026.1221.0: a task assigned to a paused agent leaves a queued run that waits for the agent."""
+    helper = FakeHelper(active_runs=2, run_details=[{"status": "queued", "agent": "Codex Engineer", "agentStatus": "paused"},
+                                                    {"status": "running", "agent": "QA Reviewer", "agentStatus": "running"}])
+    with pytest.raises(ConfigError) as err:
+        run_backup(root, data, tmp_path / "backups", helper)
+    message = str(err.value)
+    assert "2 agent run(s)" in message and "Codex Engineer queued (agent paused), QA Reviewer running" in message
+    assert "does not start until the agent is resumed" in message
 
 
 def test_a_backup_during_which_paperclip_changed_is_removed(root, data, tmp_path):
@@ -359,10 +372,12 @@ class FakeDocker:
     """Answers the docker commands of pagentos.backup.Docker. The volume is a directory; files inside containers
     are kept in a dict; scripts/paperclip-db.mjs answers like FakeHelper."""
 
-    def __init__(self, volume_dir: Path, *, running: bool = True, volume: bool = True, hermes: bool = True):
+    def __init__(self, volume_dir: Path, *, running: bool = True, volume: bool = True, hermes: bool = True,
+                 build: str = "v2026.1117.0-0-gc0f132898", image_pulled: bool = True):
         self.volume_dir = volume_dir  # what the Docker volume holds (/paperclip in the container)
         self.running, self.volume, self.hermes = running, volume, hermes
         self.container = running
+        self.build, self.image_pulled = build, image_pulled  # PAPERCLIP_BUILD_VERSION of the container's image
         self.files: dict[str, bytes] = {}  # paths inside containers
         self.db = FakeHelper()
         self.calls: list[list[str]] = []
@@ -381,8 +396,11 @@ class FakeDocker:
             name = args[-1]
             up = self.running if name == CONTAINER else self.hermes if name == HERMES_CONTAINER else False
             return done(0, "true\n" if up else "false\n") if name in (CONTAINER, HERMES_CONTAINER) else done(1, err="No such object")
+        env = f"PATH=/usr/local/bin\nPAPERCLIP_BUILD_VERSION={self.build}\nPAPERCLIP_HOME=/paperclip\n"
         if args[:2] == ["container", "inspect"]:
-            return done(0 if self.container else 1)
+            return done(0, env if "--format" in args else "[]") if self.container else done(1, err="No such container")
+        if args[:2] == ["image", "inspect"]:
+            return done(0, env) if self.image_pulled else done(1, err="No such image")
         if args[:2] == ["volume", "inspect"]:
             return done(0 if self.volume else 1)
         if args[:2] == ["volume", "create"]:
@@ -526,6 +544,22 @@ def test_docker_backup_reads_the_instance_in_the_container(docker_root, data, vo
     assert [c[c.index("-") + 1] for c in helper_calls] == ["stats", "backup", "stats"]
     assert fake.files == {} and not [c for c in fake.calls if c[0] == "run"]
     assert "agent/PER-1" in git(data / "repos" / "sample-app", "branch", "--list")
+
+
+def test_docker_backup_records_the_version_of_the_running_container(docker_root, data, volume, tmp_path):
+    """Changing the compose image alone upgrades the database: package.json may still name the old version."""
+    fake = FakeDocker(volume, build="v2026.1221.0-0-gf5ed6c430")
+    dep = bk.Docker(docker_root, docker_data(data), run=fake)
+    out = Path(bk.backup(docker_root, data, tmp_path / "backups", dep=dep)["backup"])
+    assert bk.paperclip_version(docker_root) == "2026.1117.0"
+    assert bk.verify_backup(out)["paperclip_version"] == "2026.1221.0"
+    # restoring it where the compose file pins 2026.1117.0 (image not pulled yet: the tag decides) is refused
+    new_data = (tmp_path / "new-data").resolve()
+    new_data.mkdir()
+    target = bk.Docker(docker_root, new_data, run=FakeDocker(tmp_path / "v2", running=False, volume=False,
+                                                              image_pulled=False))
+    with pytest.raises(ConfigError, match="2026.1221.0, newer than the installed 2026.1117.0"):
+        bk.restore(docker_root, out, new_data, dep=target)
 
 
 def test_docker_backup_with_hermes_uses_the_hermes_container(docker_root, data, volume, tmp_path):

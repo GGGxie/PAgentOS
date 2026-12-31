@@ -106,7 +106,11 @@ async function stats(connectionString) {
     }
     const activeRuns = counts.heartbeat_runs === null ? 0
       : (await sql`select count(*)::int as n from heartbeat_runs where status in ${sql(ACTIVE_RUN_STATUSES)}`)[0].n;
-    return { counts, activeRuns };
+    // 拒绝备份时告诉用户是哪些运行：暂停的代理排着队的运行不会自己开始（2026-12-31 在 2026.1221.0 上遇到）
+    const activeRunDetails = activeRuns === 0 ? [] : await sql`
+      select r.status, a.name as agent, a.status as "agentStatus" from heartbeat_runs r
+      left join agents a on a.id = r.agent_id where r.status in ${sql(ACTIVE_RUN_STATUSES)} order by r.created_at limit 5`;
+    return { counts, activeRuns, activeRunDetails };
   } finally {
     await sql.end();
   }
